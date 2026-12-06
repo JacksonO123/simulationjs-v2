@@ -425,3 +425,13 @@ test('WebGL uploads resized positions after the first draw', async (t) => {
     assert.equal(vertexWrites().length, 1);
     near(vertexWrites()[0][2].subarray(0, 3), [-5, 3, 0]);
 });
+
+test('one shader compiles separate modules for distinct WebGPU devices', () => {
+    const a = webgpu(), b = webgpu();
+    const shader = api.defaultWebGPUShader;
+    shader.init(a.device);
+    shader.init(b.device);
+    assert.notEqual(shader.getModule(a.device), shader.getModule(b.device));
+    assert.equal(shader.getModule(a.device), shader.getModule(a.device));
+    assert.equal(a.log.args('createShaderModule').length, 1);
+});

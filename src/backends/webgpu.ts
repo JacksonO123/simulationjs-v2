@@ -266,7 +266,7 @@ export class WebGPUBackend extends SimJsBackend {
         this.passEncoder.setPipeline(this.getPipeline(obj));
 
         const shader = obj.getShaderOrError().as('webgpu');
-        shader.writeUniformBuffers(obj);
+        shader.writeUniformBuffers(obj, this.device);
         const uniformBuffer = obj.getUniformBuffer() as WebGPUMemoBuffer | null;
         const uniformGpuBuffer = uniformBuffer ? uniformBuffer.getBuffer() : null;
         const instanceBuffer = obj.isInstance
@@ -340,18 +340,18 @@ export class WebGPUBackend extends SimJsBackend {
 }
 
 export class PipelineCache {
-    private pipelines: Map<string, GPURenderPipeline>;
-
-    constructor() {
-        this.pipelines = new Map();
-    }
+    private devices = new WeakMap<GPUDevice, WeakMap<SimJSWebGPUShader, Map<string, GPURenderPipeline>>>();
 
     getPipeline(sim: Simulation, device: GPUDevice, info: string, shader: SimJSWebGPUShader) {
-        const res = this.pipelines.get(info);
+        let shaders = this.devices.get(device);
+        if (!shaders) this.devices.set(device, shaders = new WeakMap());
+        let pipelines = shaders.get(shader);
+        if (!pipelines) shaders.set(shader, pipelines = new Map());
+        const res = pipelines.get(info);
         if (res) return res;
 
         const pipeline = createPipeline(sim, device, info, shader);
-        this.pipelines.set(info, pipeline);
+        pipelines.set(info, pipeline);
         return pipeline;
     }
 }
@@ -364,7 +364,7 @@ function createPipeline(
     info: string,
     shader: SimJSWebGPUShader
 ) {
-    const shaderModule = shader.getModule();
+    const shaderModule = shader.getModule(device);
     const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
     const infoObj: SimulationElementInfo = JSON.parse(info);
 
@@ -379,7 +379,7 @@ function createPipeline(
         },
         fragment: {
             module: shaderModule,
-            entryPoint: 'fragment_main',
+            entryPoint: shader.getFragmentMain(),
             targets: [
                 {
                     format: presentationFormat,
