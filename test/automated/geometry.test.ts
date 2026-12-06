@@ -343,3 +343,13 @@ test('plane UV projection skips repeated points and handles collinear geometry',
     geometry.prepareUVs();
     near(geometry.getUV(1), [0.5, 0]);
 });
+test('subdivision terminates on empty shapes and polygon recomputation is stable', () => {
+    new Polygon(vector2(), []).subDivideTo(20);
+    new Polygon(vector2(), [vertex()]).subDivideTo(20);
+    const polygon = new Polygon(vector2(), [vertex(), vertex(4), vertex(2, 3)]);
+    polygon.setSubdivisions(1);
+    polygon.getGeometry().compute();
+    assert.equal(polygon.getVertexCount(), 6);
+    polygon.clearSubdivisions();
+    assert.equal(polygon.getVertexCount(), 3);
+});
