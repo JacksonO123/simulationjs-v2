@@ -42,6 +42,17 @@ import { Simulation } from './simulation.js';
 
 const SIM_ELEMENT_3D_NOT_INIT_ERROR = 'SimulationElement3d is not initialized';
 
+class TransformCache {
+    matrix = matrix4();
+    position = vector3();
+    rotation = vector3();
+    version = 0;
+    parentVersion = -1;
+    parent: SimulationElement3d | null = null;
+    stamp: object | null = null;
+    screenHeight = 0;
+}
+
 export abstract class SimulationElement3d {
     protected sim: Simulation | null = null;
     private children: SimulationElement3d[];
@@ -314,50 +325,41 @@ export abstract class SimulationElement3d {
         return `{ "topology": "${topologyString}", "transparent": ${this.isTransparent()}, "cullMode": "${this.cullMode}" }`;
     }
 
-    protected mirrorParentTransforms3d(mat: Mat4) {
-        if (!this.parent) return;
+    private transforms = new Map<boolean, TransformCache>();
 
-        this.parent.mirrorParentTransforms3d(mat);
-
-        const pos = cloneBuf(this.parent.getRelativePos());
-        mat4.translate(mat, pos, mat);
-        const parentRot = this.parent.getRotation();
-        mat4.rotateZ(mat, parentRot[2], mat);
-        mat4.rotateY(mat, parentRot[1], mat);
-        mat4.rotateX(mat, parentRot[0], mat);
+    private inheritedTransform(screen: boolean, stamp: object | null): TransformCache {
+        let state = this.transforms.get(screen);
+        if (!state) this.transforms.set(screen, state = new TransformCache());
+        if (stamp && state.stamp === stamp) return state;
+        const parent = this.parent?.inheritedTransform(screen, stamp);
+        const height = !parent && screen ? this.sim?.getCamera().getScreenSize()[1] ?? 0 : 0;
+        if (!state.version || state.parent !== this.parent || state.parentVersion !== (parent?.version ?? 0)
+            || !vec3.equals(state.position, this.pos) || !vec3.equals(state.rotation, this.rotation)
+            || state.screenHeight !== height) {
+            const matrix = state.matrix;
+            if (parent) matrix.set(parent.matrix);
+            else mat4.identity(matrix);
+            state.position.set(this.pos);
+            state.rotation.set(this.rotation);
+            mat4.translate(matrix, this.pos, matrix);
+            if (height) matrix[13] += height;
+            mat4.rotateZ(matrix, this.rotation[2], matrix);
+            if (!screen) {
+                mat4.rotateY(matrix, this.rotation[1], matrix);
+                mat4.rotateX(matrix, this.rotation[0], matrix);
+            }
+            state.parent = this.parent;
+            state.parentVersion = parent?.version ?? 0;
+            state.screenHeight = height;
+            state.version++;
+        }
+        state.stamp = stamp;
+        return state;
     }
 
     protected updateModelMatrix3d() {
-        mat4.identity(this.modelMatrix);
-
-        if (this.parent) {
-            this.mirrorParentTransforms3d(this.modelMatrix);
-        }
-
-        const pos = cloneBuf(this.pos);
-        mat4.translate(this.modelMatrix, pos, this.modelMatrix);
-        mat4.rotateZ(this.modelMatrix, this.rotation[2], this.modelMatrix);
-        mat4.rotateY(this.modelMatrix, this.rotation[1], this.modelMatrix);
-        mat4.rotateX(this.modelMatrix, this.rotation[0], this.modelMatrix);
-        mat4.translate(this.modelMatrix, this.centerOffset, this.modelMatrix);
-    }
-
-    protected mirrorParentTransforms2d(mat: Mat4) {
-        if (!this.sim) throw logger.error(SIM_ELEMENT_3D_NOT_INIT_ERROR);
-
-        if (!this.parent) {
-            const parentPos = posTo2dScreen(this.sim.getCamera(), this.pos);
-            mat4.translate(mat, parentPos, mat);
-
-            return;
-        }
-
-        this.parent.mirrorParentTransforms2d(mat);
-
-        const parentRot = this.parent.getRotation();
-        mat4.rotateZ(mat, parentRot[2], mat);
-        const pos = cloneBuf(this.pos);
-        mat4.translate(mat, pos, mat);
+        const state = this.inheritedTransform(false, this.sim?.getRenderStamp() ?? null);
+        mat4.translate(state.matrix, this.centerOffset, this.modelMatrix);
     }
 
     protected updateModelMatrix2d() {
@@ -369,7 +371,8 @@ export abstract class SimulationElement3d {
         vec3.add(pos, this.centerOffset, pos);
 
         if (this.parent) {
-            this.mirrorParentTransforms2d(this.modelMatrix);
+            const state = this.parent.inheritedTransform(true, this.sim.getRenderStamp());
+            mat4.translate(state.matrix, this.pos, this.modelMatrix);
         } else {
             mat4.translate(this.modelMatrix, pos, this.modelMatrix);
         }
