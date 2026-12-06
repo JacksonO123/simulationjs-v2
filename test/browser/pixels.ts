@@ -66,10 +66,21 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
     const finished = new Promise<number[]>((resolve, reject) => {
         rejectFrame = reject;
         const originalFinish = backend.finishRender.bind(backend);
+        let frame = 0;
+        let first: ReturnType<Simulation['getScene']>[number];
         backend.finishRender = () => {
-            sim.stop();
             try {
                 originalFinish();
+                // Let the initial packed layout settle, then overwrite and restore its first slot.
+                frame++;
+                if (frame < 3) return;
+                if (frame === 3) {
+                    first = sim.getScene()[0];
+                    sim.remove(first, true);
+                    return;
+                }
+                if (frame === 4) { sim.add(first); return; }
+                sim.stop();
                 readback.drawImage(target, 0, 0);
                 const { data } = readback.getImageData(0, 0, size, size);
                 resolve(Array.from(data));

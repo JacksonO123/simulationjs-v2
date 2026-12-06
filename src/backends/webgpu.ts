@@ -1,3 +1,4 @@
+import { BufferRanges } from '../buffers/ranges.js';
 import type { Texture } from '../textures.js';
 import { WebGPUMemoBuffer } from '../buffers/webgpu.js';
 import { logger } from '../globals.js';
@@ -30,9 +31,13 @@ export class WebGPUBackend extends SimJsBackend {
     private multisampleViewTexture: GPUTexture | null = null;
     private canvasTextureView: GPUTextureView | null = null;
     private canvasTextureViewTexture: GPUTexture | null = null;
+    private vertexRanges = new BufferRanges();
+    private indexRanges = new BufferRanges();
     private drawCache = new Map<
         SimulationElement3d,
         {
+            vertexOwner: object;
+            indexOwner: object;
             vertexVersion: number;
             vertexOffset: number;
             vertexGen: number;
@@ -209,12 +214,16 @@ export class WebGPUBackend extends SimJsBackend {
         const indexGen = this.buffers.gpuIndexBuffer.getGeneration();
         let cached = this.drawCache.get(obj);
 
+        let vertexOwner = cached?.vertexOwner ?? {};
+        let indexOwner = cached?.indexOwner ?? {};
         if (
             !cached ||
+            !this.vertexRanges.owns(vertexCallOffset, vertexOwner) ||
             cached.vertexVersion !== vertexVersion ||
             cached.vertexOffset !== vertexCallOffset ||
             cached.vertexGen !== vertexGen
         ) {
+            vertexOwner = this.vertexRanges.claim(vertexCallOffset, vertexCallBuffer.byteLength);
             this.device.queue.writeBuffer(
                 this.buffers.gpuVertexCallBuffer.getBuffer(),
                 vertexCallOffset,
@@ -226,10 +235,12 @@ export class WebGPUBackend extends SimJsBackend {
 
         if (
             !cached ||
+            !this.indexRanges.owns(indexOffset, indexOwner) ||
             cached.indexArray !== indices ||
             cached.indexOffset !== indexOffset ||
             cached.indexGen !== indexGen
         ) {
+            indexOwner = this.indexRanges.claim(indexOffset, indices.byteLength);
             this.device.queue.writeBuffer(
                 this.buffers.gpuIndexBuffer.getBuffer(),
                 indexOffset,
@@ -280,6 +291,7 @@ export class WebGPUBackend extends SimJsBackend {
         }
 
         this.drawCache.set(obj, {
+            vertexOwner, indexOwner,
             vertexVersion,
             vertexOffset: vertexCallOffset,
             vertexGen,
