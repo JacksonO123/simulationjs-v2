@@ -14,11 +14,17 @@
     },
     "scripts": {
         "dev": "npx nodemon --watch src -e ts --exec 'npx tsc || exit 1'",
-        "test": "vite --port 3000",
-        "build": "npx tsc"
+        "test": "npm run build && npm run test:types && node --test test/automated/*.test.ts test/browser/pixels.test.ts",
+        "build": "npx tsc",
+        "test:coverage": "npm run build && npm run test:types && node --experimental-test-coverage --test test/automated/*.test.ts",
+        "test:demo": "vite --port 3000",
+        "test:types": "tsc -p test/tsconfig.json",
+        "test:unit": "npm run build && npm run test:types && node --test test/automated/*.test.ts",
+        "test:pixels": "npm run build && npm run test:types && node --test test/browser/pixels.test.ts"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
+        "@types/node": "^22.13.10",
         "nodemon": "^3.1.11",
         "prettier": "^3.10.1",
         "typescript": "^5.9.3",

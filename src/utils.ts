@@ -180,23 +180,23 @@ type Shift<T extends any[]> = T extends [] ? [] : T extends [unknown, ...infer R
 export function frameLoop<T extends (dt: number, ...args: any[]) => any>(
     cb: T
 ): (...params: Shift<Parameters<T>>) => void {
-    let prevFrame = 0;
-    let prevTime = 0;
-    function start(dt: number, ...args: Shift<Parameters<T>>) {
-        let res = cb(dt, ...args);
-        if (res === false) {
-            window.cancelAnimationFrame(prevFrame);
-            return;
-        }
-        if (!Array.isArray(res)) res = args;
-        const now = Date.now();
-        const diff = now - prevTime;
-        prevTime = now;
-        prevFrame = window.requestAnimationFrame(() => start(diff, ...res));
-    }
-    return (...p: Shift<Parameters<T>>) => {
-        prevTime = Date.now();
-        start(0, ...p);
+    return (...params: Shift<Parameters<T>>) => {
+        let prevTime = Date.now();
+
+        const frame = (dt: number, args: Shift<Parameters<T>>) => {
+            const result = cb(dt, ...args);
+            if (result === false) return;
+
+            const nextArgs = Array.isArray(result) ? (result as Shift<Parameters<T>>) : args;
+            window.requestAnimationFrame(() => {
+                const now = Date.now();
+                const elapsed = now - prevTime;
+                prevTime = now;
+                frame(elapsed, nextArgs);
+            });
+        };
+
+        frame(0, params);
     };
 }
 

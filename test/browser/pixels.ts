@@ -1,0 +1,131 @@
+import { Simulation, Square, color, vector2, vector3, type BackendType } from '../../dist/index.js';
+
+const size = 32;
+const background = [0, 0, 255] as const;
+
+type FrameResult = { pixels: number[]; error?: never } | { error: string; pixels?: never };
+export type PixelReport = Record<BackendType, FrameResult> | { error: string };
+
+function canvas() {
+    const element = document.createElement('canvas');
+    element.width = size;
+    element.height = size;
+    element.style.width = `${size}px`;
+    element.style.height = `${size}px`;
+    document.body.append(element);
+    return element;
+}
+
+async function rectangle(
+    sim: Simulation,
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+    depth: number,
+    rgba: [number, number, number, number]
+) {
+    const square = new Square(
+        vector2((left + right) / 2, -(top + bottom) / 2),
+        right - left,
+        bottom - top,
+        color(rgba[0], rgba[1], rgba[2], rgba[3] / 255)
+    );
+    await square.moveTo(vector3((left + right) / 2, -(top + bottom) / 2, depth));
+    sim.add(square);
+}
+
+async function render(backendType: BackendType, scene: (simulation: Simulation) => Promise<void>) {
+    const target = canvas();
+    const readback = canvas().getContext('2d', { willReadFrequently: true });
+    if (!readback) throw new Error('Canvas 2D readback is unavailable');
+    if (backendType === 'webgl' && !target.getContext('webgl2')) {
+        throw new Error('WebGL2 is unavailable');
+    }
+    if (backendType === 'webgpu' && (!navigator.gpu || !target.getContext('webgpu'))) {
+        throw new Error('WebGPU is unavailable');
+    }
+
+    const sim = new Simulation(target, { backend: backendType });
+    const backend = sim.getBackend().as(backendType);
+    sim.setBackground(color(...background));
+    const originalInit = backend.init.bind(backend);
+    let rejectFrame: (error: unknown) => void;
+    backend.init = async (...args) => {
+        try {
+            await originalInit(...args);
+        } catch (error) {
+            rejectFrame(error);
+            return;
+        }
+    };
+
+    // Read the presented canvas before the browser discards the drawing buffer.
+    // The independent 2D canvas converts both APIs to top-left RGBA bytes.
+    const finished = new Promise<number[]>((resolve, reject) => {
+        rejectFrame = reject;
+        const originalFinish = backend.finishRender.bind(backend);
+        backend.finishRender = () => {
+            sim.stop();
+            try {
+                originalFinish();
+                readback.drawImage(target, 0, 0);
+                const { data } = readback.getImageData(0, 0, size, size);
+                resolve(Array.from(data));
+            } catch (error) {
+                reject(error);
+            }
+        };
+    });
+
+    await scene(sim);
+    sim.start();
+    let timer;
+    try {
+        return await Promise.race([
+            finished,
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`${backendType} did not finish a frame`)),
+                    8_000
+                );
+            })
+        ]);
+    } finally {
+        clearTimeout(timer);
+        sim.stop();
+    }
+}
+
+async function run() {
+    const scene = async (sim: Simulation) => {
+        // The scene draws the near green shape first. The farther red shape must
+        // respect its depth in the overlap even though it draws later.
+        await rectangle(sim, 4, 6, 20, 22, -4, [255, 0, 0, 255]);
+        await rectangle(sim, 12, 10, 28, 26, -2, [0, 255, 0, 255]);
+    };
+    const capture = async (type: BackendType): Promise<FrameResult> => {
+        try {
+            return { pixels: await render(type, scene) };
+        } catch (error) {
+            return { error: error instanceof Error ? error.message : String(error) };
+        }
+    };
+    return { webgl: await capture('webgl'), webgpu: await capture('webgpu') };
+}
+
+const report = async (result: PixelReport) => {
+    await fetch('/__pixel_results', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(result)
+    });
+};
+
+window.addEventListener('error', (event) => {
+    void report({ error: event.message });
+});
+window.addEventListener('unhandledrejection', (event) => {
+    void report({ error: String(event.reason) });
+});
+await report(await run());

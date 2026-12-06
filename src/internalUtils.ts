@@ -158,6 +158,8 @@ export function lossyTriangulate<T>(vertices: T[]) {
 }
 
 export function lossyTriangulateStrip<T>(vertices: T[]) {
+    if (vertices.length === 0) return [];
+
     const res: T[] = [];
 
     let upper = vertices.length - 1;
