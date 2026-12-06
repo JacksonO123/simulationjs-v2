@@ -4,6 +4,10 @@ import { Color, color } from './utils.js';
 export type TextureAssignment = { whileLoading?: 'hidden' | 'material' };
 
 export class Material {
+    private colorRevision = 0;
+    /** Call after editing a returned Color or vertex-color array in place. */
+    touchColors() { this.colorRevision++; }
+    getColorRevision() { return this.colorRevision; }
     private texture: Texture | null = null;
     private whileLoading: 'material' | 'hidden' = 'material';
 
@@ -37,6 +41,7 @@ export class Material {
     }
 
     setHasVertexColors(hasColors: boolean) {
+        this.touchColors();
         this.isVertexColors = hasColors;
     }
 
@@ -49,10 +54,12 @@ export class Material {
     }
 
     addVertexColor(color: Color) {
+        this.touchColors();
         this.vertexColors.push(color);
     }
 
     setVertexColors(colors: Color[]) {
+        this.touchColors();
         this.vertexColors = colors;
     }
 
@@ -70,6 +77,7 @@ export class Material {
     }
 
     setColor(color: Color) {
+        this.touchColors();
         this.color = color;
     }
 
