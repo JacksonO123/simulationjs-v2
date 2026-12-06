@@ -305,3 +305,14 @@ test('animated line endpoint updates keep the former endpoint untouched until pr
     near(line2d.getVertices()[2], [8, 2, 0]);
     near(line3d.getVertices()[2], [8, 1, 6]);
 });
+
+test('subdivision terminates on empty shapes and polygon recomputation is stable', () => {
+    new Polygon(vector2(), []).subDivideTo(20);
+    new Polygon(vector2(), [vertex()]).subDivideTo(20);
+    const polygon = new Polygon(vector2(), [vertex(), vertex(4), vertex(2, 3)]);
+    polygon.setSubdivisions(1);
+    polygon.getGeometry().compute();
+    assert.equal(polygon.getVertexCount(), 6);
+    polygon.clearSubdivisions();
+    assert.equal(polygon.getVertexCount(), 3);
+});

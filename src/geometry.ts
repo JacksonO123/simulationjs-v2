@@ -104,39 +104,16 @@ export abstract class Geometry<T extends EmptyParams> {
 
         // handle subdivisions
 
-        let initialVertices = [...this.vertices];
-
-        outer: for (let i = 0; i < this.subdivision; i++) {
-            const initialLength = initialVertices.length;
-
-            for (let j = 0; j < initialLength - 1; j++) {
-                if (
-                    this.subdivisionVertexLimit &&
-                    this.vertices.length >= this.subdivisionVertexLimit
-                )
-                    break outer;
-
-                const vert = initialVertices[j];
-                const nextVert = initialVertices[j + 1];
-
-                const newVert = cloneBuf(nextVert);
-
-                vec3.add(newVert, vert, newVert);
-                vec3.divScalar(newVert, 2, newVert);
-
-                this.vertices.splice(j * 2 + 1, 0, newVert);
+        for (let level = 0; level < this.subdivision; level++) {
+            const points = this.vertices;
+            const additions = Math.min(points.length, (this.subdivisionVertexLimit ?? Infinity) - points.length);
+            if (points.length < 2 || additions <= 0) break;
+            const refined: Vector3[] = [];
+            for (let i = 0; i < points.length; i++) {
+                refined.push(points[i]);
+                if (i < additions) refined.push(vec3.lerp(points[i], points[(i + 1) % points.length], 0.5));
             }
-
-            if (initialLength >= 2) {
-                const first = initialVertices[0];
-                const last = initialVertices[initialVertices.length - 1];
-                const newVert = cloneBuf(first);
-                vec3.add(newVert, last, newVert);
-                vec3.divScalar(newVert, 2, newVert);
-                this.vertices.push(newVert);
-            }
-
-            initialVertices = [...this.vertices];
+            this.vertices = refined;
         }
 
         // handle animation
@@ -185,6 +162,9 @@ export abstract class Geometry<T extends EmptyParams> {
     }
 
     setSubdivisions(num: number, vertexLimit?: number) {
+        if (!Number.isFinite(num) && !(num === Infinity && Number.isSafeInteger(vertexLimit) && vertexLimit! > 0)) {
+            throw new RangeError('Unbounded subdivision');
+        }
         if (num >= 0) {
             this.subdivision = num;
             if (vertexLimit) this.subdivisionVertexLimit = vertexLimit;
@@ -720,15 +700,18 @@ export class Line3dGeometry extends Geometry<LineGeometryParams> {
 
 export class PolygonGeometry extends Geometry<EmptyParams> {
     protected params = {};
+    private points: Vector3[];
+    getControlPoints() { return this.points; }
 
     constructor(vertices: Vector3[]) {
         super('strip');
 
-        this.vertices = vertices;
+        this.points = vertices;
         this.computeVertices();
     }
 
     computeVertices() {
+        this.vertices = this.points;
         this.triangulate();
     }
 }
