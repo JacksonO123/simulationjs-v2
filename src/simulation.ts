@@ -30,6 +30,7 @@ const simjsFrameRateCss = `.simjs-frame-rate {
 }`;
 
 class FrameRateView {
+    private style = document.createElement('style');
     private el: HTMLDivElement;
     private fpsBuffer: number[] = [];
     private maxFpsBufferLength = 8;
@@ -41,13 +42,18 @@ class FrameRateView {
         this.el.classList.add('simjs-frame-rate');
         this.showing = show;
 
-        const style = document.createElement('style');
+        const style = this.style;
         style.innerHTML = simjsFrameRateCss;
 
         if (this.showing) {
             document.head.appendChild(style);
             document.body.appendChild(this.el);
         }
+    }
+
+    dispose() {
+        this.el.remove();
+        this.style.remove();
     }
 
     isActive() {
@@ -228,6 +234,11 @@ export class Simulation {
     private scene: SimulationElement3d[] = [];
     private fittingElement = false;
     private running = true;
+    private disposed = false;
+    private frameId: number | null = null;
+    private frame: FrameRequestCallback | null = null;
+    private eventDisposers: (() => void)[] = [];
+    private readonly resizeListener: () => void;
     private initialized = false;
     private resizeEvents: ((width: number, height: number) => void)[];
     private frameRateView: FrameRateView;
@@ -267,9 +278,8 @@ export class Simulation {
         if (parent === null) throw logger.error('Canvas parent is null');
 
         this.resizeEvents = [];
-        addEventListener('resize', () => {
-            this.handleCanvasResize(parent);
-        });
+        this.resizeListener = () => this.handleCanvasResize(parent);
+        addEventListener('resize', this.resizeListener);
 
         this.frameRateView = new FrameRateView(showFrameRate);
         this.frameRateView.updateFrameRate(1);
@@ -299,7 +309,9 @@ export class Simulation {
         options?: boolean | AddEventListenerOptions
     ) {
         if (!this.canvasRef) return;
-        this.canvasRef.addEventListener(event, cb, options);
+        const canvas = this.canvasRef;
+        canvas.addEventListener(event, cb, options);
+        this.eventDisposers.push(() => canvas.removeEventListener(event, cb, options));
     }
 
     onResize(cb: (width: number, height: number) => void) {
@@ -391,8 +403,10 @@ export class Simulation {
     }
 
     start() {
+        if (this.disposed) throw new Error('Simulation disposed');
         if (this.initialized) {
             this.running = true;
+            this.scheduleFrame();
             return;
         }
 
@@ -411,6 +425,10 @@ export class Simulation {
 
             await this.backend.init(this.canvasRef);
 
+            if (this.disposed) {
+                this.backend.destroy();
+                return;
+            }
             const backendType = this.backend.getBackendType();
             for (let i = 0; i < this.shadersToInit.length; i++) {
                 const shaderBackendType = this.shadersToInit[i].getCompatibleBackend();
@@ -423,8 +441,31 @@ export class Simulation {
         })();
     }
 
+    private scheduleFrame() {
+        if (this.running && this.frame && this.frameId === null)
+            this.frameId = requestAnimationFrame(this.frame);
+    }
+
+    dispose() {
+        if (this.disposed) return;
+        this.disposed = true;
+        this.stop();
+        removeEventListener('resize', this.resizeListener);
+        for (const object of this.scene) object.delete();
+        this.scene.length = 0;
+        for (const dispose of this.eventDisposers) dispose();
+        this.eventDisposers.length = 0;
+        this.transparentElements.clearCache();
+        this.resizeEvents.length = 0;
+        this.frameRateView.dispose();
+        this.backend.destroy();
+        this.frame = null;
+    }
+
     stop() {
         this.running = false;
+        if (this.frameId !== null) window.cancelAnimationFrame(this.frameId);
+        this.frameId = null;
     }
 
     setBackground(color: Color) {
@@ -459,8 +500,9 @@ export class Simulation {
         let prev = Date.now() - 10;
         let prevFps = 0;
 
-        const frame = async () => {
-            requestAnimationFrame(frame);
+        this.frame = () => {
+            this.frameId = null;
+            this.scheduleFrame();
 
             if (!this.running) return;
 
@@ -527,7 +569,7 @@ export class Simulation {
             backend.finishRender();
         };
 
-        requestAnimationFrame(frame);
+        this.scheduleFrame();
     }
 
     private sortTransparentElements() {
