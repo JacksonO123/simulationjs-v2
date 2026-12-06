@@ -72,8 +72,7 @@ class FrameRateView {
     }
 }
 
-let aspectRatio = 0;
-const projMat = matrix4();
+
 export const worldProjectionMatrix = matrix4();
 export const orthogonalMatrix = matrix4();
 
@@ -217,6 +216,10 @@ const defaultSimulationOptions: OmitOptionals<SimulationOptions> = {
 
 export class Simulation {
     canvasRef: HTMLCanvasElement | null = null;
+    private aspectRatio = 0;
+    private projMat = matrix4();
+    private worldProjection = matrix4();
+    private orthogonalProjection = matrix4();
     private scene: SimulationElement3d[] = [];
     private fittingElement = false;
     private running = true;
@@ -421,13 +424,13 @@ export class Simulation {
 
     private render(canvas: HTMLCanvasElement, backend: SimJsBackend) {
         const newAspectRatio = canvas.width / canvas.height;
-        if (newAspectRatio !== aspectRatio) {
-            updateProjectionMatrix(projMat, newAspectRatio);
-            aspectRatio = newAspectRatio;
+        if (newAspectRatio !== this.aspectRatio) {
+            updateProjectionMatrix(this.projMat, newAspectRatio);
+            this.aspectRatio = newAspectRatio;
         }
 
-        updateWorldProjectionMatrix(this.camera, worldProjectionMatrix, projMat);
-        updateOrthoProjectionMatrix(orthogonalMatrix, this.camera.getScreenSize());
+        updateWorldProjectionMatrix(this.camera, this.worldProjection, this.projMat);
+        updateOrthoProjectionMatrix(this.orthogonalProjection, this.camera.getScreenSize());
 
         backend.renderStart(canvas);
 
@@ -458,17 +461,19 @@ export class Simulation {
                 screenSize[0] = canvas.width;
                 screenSize[1] = canvas.height;
 
-                aspectRatio = this.camera.getAspectRatio();
-                updateProjectionMatrix(projMat, aspectRatio);
-                updateWorldProjectionMatrix(this.camera, worldProjectionMatrix, projMat);
+                this.aspectRatio = this.camera.getAspectRatio();
+                updateProjectionMatrix(this.projMat, this.aspectRatio);
+                updateWorldProjectionMatrix(this.camera, this.worldProjection, this.projMat);
 
                 backend.updateTextures(screenSize);
             }
 
             if (this.camera.hasUpdated()) {
-                updateOrthoProjectionMatrix(orthogonalMatrix, this.camera.getScreenSize());
-                updateWorldProjectionMatrix(this.camera, worldProjectionMatrix, projMat);
+                updateOrthoProjectionMatrix(this.orthogonalProjection, this.camera.getScreenSize());
+                updateWorldProjectionMatrix(this.camera, this.worldProjection, this.projMat);
             }
+            worldProjectionMatrix.set(this.worldProjection);
+            orthogonalMatrix.set(this.orthogonalProjection);
 
             backend.preRender(this.scene);
 

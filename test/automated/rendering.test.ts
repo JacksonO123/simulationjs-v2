@@ -514,3 +514,12 @@ test('backends cache and independently release resources for a shared texture', 
     assert.equal(gpu.log.args('destroyTexture').length, 2);
     b.destroy();
 });
+test('one shader compiles separate modules for distinct WebGPU devices', () => {
+    const a = webgpu(), b = webgpu();
+    const shader = api.defaultWebGPUShader;
+    shader.init(a.device);
+    shader.init(b.device);
+    assert.notEqual(shader.getModule(a.device), shader.getModule(b.device));
+    assert.equal(shader.getModule(a.device), shader.getModule(a.device));
+    assert.equal(a.log.args('createShaderModule').length, 1);
+});
