@@ -26,7 +26,7 @@ export type Vector2m = Vector2 | Vector3 | Vector4;
 
 export type Vector3m = Vector3 | Vector4;
 
-// prettier-ignore
+// oxfmt-ignore
 export type Mat4 = FloatArray & [
   number, number, number, number,
   number, number, number, number,

@@ -69,12 +69,14 @@ export class Color {
 export class Vertex {
     private pos: Vector3;
     private color: Color | null;
+    private explicitUV = false;
     private uv: Vector2;
 
-    constructor(x = 0, y = 0, z = 0, color?: Color, uv = vector2()) {
+    constructor(x = 0, y = 0, z = 0, color?: Color, uv?: Vector2) {
         this.pos = vector3(x, y, z);
         this.color = color ?? null;
-        this.uv = uv;
+        this.explicitUV = uv !== undefined;
+        this.uv = uv ?? vector2();
     }
 
     getPos() {
@@ -97,7 +99,12 @@ export class Vertex {
         return this.uv;
     }
 
+    hasUV() { return this.explicitUV || this.uv[0] !== 0 || this.uv[1] !== 0; }
+
+    setUV(uv: Vector2) { this.setUv(uv); }
+
     setUv(uv: Vector2) {
+        this.explicitUV = true;
         this.uv = uv;
     }
 
@@ -119,7 +126,7 @@ export class Vertex {
             this.pos[1],
             this.pos[2],
             this.color?.clone(),
-            cloneBuf(this.uv)
+            this.hasUV() ? cloneBuf(this.uv) : undefined
         );
     }
 }
@@ -173,10 +180,10 @@ export function transitionValues(
     });
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 type Shift<T extends any[]> = T extends [] ? [] : T extends [unknown, ...infer R] ? R : never;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 export function frameLoop<T extends (dt: number, ...args: any[]) => any>(
     cb: T
 ): (...params: Shift<Parameters<T>>) => void {

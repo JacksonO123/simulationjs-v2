@@ -10,6 +10,7 @@ import {
     matrix4,
     vector3FromVector2,
     distance2d,
+    transitionValues,
     interpolateColors
 } from './utils.js';
 import {
@@ -29,6 +30,8 @@ import {
 import { Float32ArrayCache, internalTransitionValues, posTo2dScreen } from './internalUtils.js';
 import { globalInfo, logger } from './globals.js';
 import { SimJSShader } from './shaders/shader.js';
+import type { Texture } from "./textures.js";
+import type { TextureAssignment } from "./materials.js";
 import { BasicMaterial, Material, VertexColorMaterial } from './materials.js';
 import { MemoBuffer } from './buffers/buffer.js';
 import {
@@ -51,6 +54,7 @@ export abstract class SimulationElement3d {
     protected pos: Vector3;
     protected abstract geometry: Geometry<object>;
     protected wireframe: boolean;
+    private cachedCube: CubeGeometry | null = null;
     protected vertexCache: Float32ArrayCache;
     protected rotation: Vector3;
     protected modelMatrix: Mat4;
@@ -298,7 +302,7 @@ export abstract class SimulationElement3d {
     }
 
     isTransparent() {
-        return this.objectAlpha < 1 || this.material.isTransparent();
+        return !!this.nextMaterial?.isTransparent() || this.objectAlpha < 1 || this.material.isTransparent();
     }
 
     getObjectInfo() {
@@ -461,62 +465,49 @@ export abstract class SimulationElement3d {
         );
     }
 
-    // setMaterial(material: Material, t = 0, f?: LerpFunc) {
-    //   let colorDiff: Color | Color[];
+    private nextMaterial: Material | null = null;
+    private materialMix = 0;
 
-    //   if (material.hasVertexColors()) {
-    //     const diffs = material.getVertexColors().map((color) => color.clone());
+    getTransitionMaterial() { return this.nextMaterial; }
+    getMaterialMix() { return Math.max(0, Math.min(1, this.materialMix)); }
 
-    //     const initialColor = this.material.getColor();
-    //     const colorArr = this.material.hasVertexColors()
-    //       ? this.material.getVertexColors()
-    //       : Array(diffs.length).map(() => initialColor.clone());
+    setTexture(texture: Texture | null, options?: TextureAssignment) {
+        this.nextMaterial = null;
+        this.materialMix = 0;
+        this.material.setTexture(texture, options);
+        this.vertexCache.updated();
+    }
 
-    //     if (!this.material.hasVertexColors()) {
-    //       this.material.setVertexColors(colorArr);
-    //       this.material.setHasVertexColors(true);
-    //     }
-
-    //     colorDiff = diffs.map((diff, index) => diff.diff(colorArr[index]));
-    //   } else if (this.material.hasVertexColors()) {
-    //     const initialColor = material.getColor();
-    //     const currentColors = this.material.getVertexColors();
-    //     const colorArr = Array(currentColors.length).map(() => initialColor.clone());
-
-    //     colorDiff = colorArr.map((color, index) => color.diff(currentColors[index]));
-    //   } else {
-    //     colorDiff = material.getColor().diff(this.material.getColor());
-    //   }
-
-    //   // TODO finish this
-
-    //   return transitionValues(
-    //     (p) => {
-    //       if (Array.isArray(colorDiff)) {
-    //         const colors = this.material.getVertexColors();
-
-    //         for (let i = 0; i < colors.length; i++) {
-    //           colors[i].r += colorDiff[i].r * p;
-    //           colors[i].g += colorDiff[i].g * p;
-    //           colors[i].b += colorDiff[i].b * p;
-    //           colors[i].a += colorDiff[i].a * p;
-    //         }
-    //       } else {
-    //         const currentColor = this.material.getColor();
-
-    //         currentColor.r += colorDiff.r * p;
-    //         currentColor.g += colorDiff.g * p;
-    //         currentColor.b += colorDiff.b * p;
-    //         currentColor.a += colorDiff.a * p;
-    //       }
-    //     },
-    //     () => {
-    //       this.material = material;
-    //     },
-    //     t,
-    //     f
-    //   );
-    // }
+    setMaterial(material: Material, seconds = 0, easing?: LerpFunc) {
+        if (!Number.isFinite(seconds) || seconds < 0) throw new RangeError('Invalid animation duration');
+        const target = material.clone();
+        const start = this.material.clone();
+        this.nextMaterial = target;
+        this.materialMix = 0;
+        const blend = (from: Color, to: Color, p: number) => new Color(
+            from.r + (to.r - from.r) * p, from.g + (to.g - from.g) * p,
+            from.b + (to.b - from.b) * p, from.a + (to.a - from.a) * p
+        );
+        return transitionValues(delta => {
+            if (this.nextMaterial !== target) return;
+            this.materialMix += delta;
+            const p = Math.max(0, Math.min(1, this.materialMix));
+            this.material.setColor(blend(start.getColor(), target.getColor(), p));
+            const count = Math.max(start.getVertexColors().length, target.getVertexColors().length);
+            this.material.setHasVertexColors(count > 0);
+            this.material.setVertexColors(Array.from({ length: count }, (_, i) => blend(
+                start.getVertexColors()[i] ?? start.getColor(),
+                target.getVertexColors()[i] ?? target.getColor(), p
+            )));
+            this.vertexCache.updated();
+        }, () => {
+            if (this.nextMaterial !== target) return;
+            this.material = target;
+            this.nextMaterial = null;
+            this.materialMix = 0;
+            this.vertexCache.updated();
+        }, seconds, easing);
+    }
 
     move(amount: Vector3, t = 0, f?: LerpFunc) {
         const tempAmount = cloneBuf(amount);
@@ -644,20 +635,40 @@ export abstract class SimulationElement3d {
         }
     }
 
+    private texturedCube() {
+        if (!this.shader) return null;
+        const backend = this.shader.getCompatableBackend();
+        if (this.shader !== getDefaultShaderForBackend(backend) && this.shader !== getDefaultVertexColorShaderForBackend(backend)) return null;
+        const geometry = this.getGeometry();
+        return geometry instanceof CubeGeometry && geometry.getVertices().length === 8
+            && !this.isWireframe() && (this.material.getTexture() || this.nextMaterial?.getTexture())
+            ? geometry : null;
+    }
+
     getVertexCallBuffer() {
         if (!this.shader) throw logger.error(SIM_ELEMENT_3D_NOT_INIT_ERROR);
 
         this.refreshGeometry();
-        if (this.vertexCache.shouldUpdate()) {
-            const vertices = this.geometry.getVertices();
+        const cube = this.texturedCube();
+        if (this.vertexCache.shouldUpdate() || cube !== this.cachedCube) {
+            this.cachedCube = cube;
+            const geometry = this.getGeometry();
+            const vertices = geometry.getVertices();
+            const count = cube?.faceCorners.length ?? vertices.length;
+            geometry.prepareUVs();
             const stride = this.shader.getBufferLength();
             let vertexBuffer = this.vertexCache.getCache();
-            if (vertexBuffer.length !== vertices.length * stride) {
-                vertexBuffer = new Float32Array(vertices.length * stride);
+            if (vertexBuffer.length !== count * stride) {
+                vertexBuffer = new Float32Array(count * stride);
             }
 
-            for (let i = 0; i < vertices.length; i++) {
-                this.shader.setVertexInfo(this, vertexBuffer, vertices[i], i, i * stride);
+            for (let i = 0; i < count; i++) {
+                const index = cube?.faceCorners[i] ?? i;
+                this.shader.setVertexInfo(this, vertexBuffer, vertices[index], index, i * stride);
+                if (cube) {
+                    vertexBuffer[i * stride + 7] = i % 4 === 1 || i % 4 === 2 ? 1 : 0;
+                    vertexBuffer[i * stride + 8] = i % 4 < 2 ? 1 : 0;
+                }
             }
 
             this.vertexCache.setCache(vertexBuffer);
@@ -669,7 +680,7 @@ export abstract class SimulationElement3d {
     }
 
     getIndexBuffer() {
-        const order = this.geometry.getIndexes(this.isWireframe());
+        const order = this.texturedCube()?.faceIndices ?? this.getGeometry().getIndexes(this.isWireframe());
         if (!this.indexBufferCache || this.indexBufferCache.source !== order) {
             this.indexBufferCache = { cache: new Uint32Array(order), source: order };
         }
@@ -722,10 +733,12 @@ export class Plane extends SimulationElement3d {
         this.rotation = rotation;
         this.points = points;
         this.geometry = new PlaneGeometry(points.map((vert) => vert.getPos()));
+        this.geometry.setUVSources(points);
     }
 
     setPoints(newPoints: Vertex[]) {
         this.points = newPoints;
+        this.geometry.setUVSources(newPoints);
         this.geometry.updateVertices(newPoints.map((point) => point.getPos()));
         this.vertexCache.updated();
     }
@@ -934,6 +947,7 @@ export class Polygon extends SimulationElement2d {
         const prevColor = this.getColor();
 
         this.geometry = new PolygonGeometry(vectors);
+        this.geometry.setUVSources(vertices);
         this.material = new VertexColorMaterial([]);
         this.material.setColor(prevColor);
         const colors = vertices.map((vert) => vert.getColor() ?? this.material.getColor());
@@ -949,10 +963,13 @@ export class Polygon extends SimulationElement2d {
     }
 
     setVertices(vertices: Vertex[], t = 0, f?: LerpFunc) {
+        this.geometry.setUVSources(vertices);
         const newVertices = vertices.map((vert) => vert.getPos());
         const newColors = vertices.map((vert) => vert.getColor() ?? this.material.getColor());
         const oldColors = this.material.getVertexColors();
         const oldVertices = this.getVertices();
+        while (oldColors.length < oldVertices.length) oldColors.push(this.getColor().clone());
+        this.material.setHasVertexColors(true);
 
         const lastVert = oldVertices.length > 0 ? oldVertices[oldVertices.length - 1] : vector3();
         const lastColor =
@@ -1739,12 +1756,54 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
         return this.obj.getGeometryTopology();
     }
 
-    getVertexCallBuffer() {
-        return this.obj.getVertexCallBuffer();
+    private ownAppearance = false;
+    private templateVersion = -1;
+
+    getGeometry(): Geometry<object> { return this.obj.getGeometry(); }
+    getMaterial(): Material { return this.ownAppearance ? this.material : this.obj.getMaterial(); }
+    getTransitionMaterial(): Material | null {
+        return this.ownAppearance ? super.getTransitionMaterial() : this.obj.getTransitionMaterial();
+    }
+    getMaterialMix(): number {
+        return this.ownAppearance ? super.getMaterialMix() : this.obj.getMaterialMix();
+    }
+    isTransparent(): boolean {
+        return this.ownAppearance ? super.isTransparent() : this.getObjectAlpha() < 1 || this.obj.isTransparent();
     }
 
-    getIndexBuffer() {
-        return this.obj.getIndexBuffer();
+    private ownMaterial() {
+        if (this.ownAppearance) return;
+        this.material = this.obj.getMaterial().clone();
+        this.ownAppearance = true;
+    }
+
+    setTexture(texture: Texture | null, options?: TextureAssignment) {
+        this.ownMaterial();
+        super.setTexture(texture, options);
+    }
+
+    setMaterial(material: Material, seconds = 0, easing?: LerpFunc) {
+        this.ownMaterial();
+        return super.setMaterial(material, seconds, easing);
+    }
+
+    getVertexCallBuffer(): Float32Array {
+        const template = this.obj.getVertexCallBuffer();
+        if (!this.ownAppearance) return template;
+        const version = this.obj.getVertexCacheVersion();
+        if (this.templateVersion !== version) {
+            this.templateVersion = version;
+            this.vertexCache.updated();
+        }
+        return super.getVertexCallBuffer();
+    }
+
+    getVertexCacheVersion(): number {
+        return this.ownAppearance ? -1 - super.getVertexCacheVersion() : this.obj.getVertexCacheVersion();
+    }
+
+    getIndexBuffer(): Uint32Array {
+        return this.ownAppearance ? super.getIndexBuffer() : this.obj.getIndexBuffer();
     }
 
     getModelMatrix() {

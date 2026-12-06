@@ -537,7 +537,7 @@ export class Simulation {
                 indexOffset += indexDiff;
             }
 
-            if (obj.isEmpty) continue;
+            if (obj.isEmpty || obj.getMaterial().hidesWhileLoading() || obj.getTransitionMaterial()?.hidesWhileLoading()) continue;
 
             const vertexCallBuffer = obj.getVertexCallBuffer();
             const indices = obj.getIndexBuffer();

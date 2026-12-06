@@ -281,7 +281,7 @@ test('WebGPU initializes, renders indexed instances, reuses uploads and refreshe
     );
     const vertices = uploads(GPUBufferUsage.VERTEX);
     near(new Float32Array(vertices[0][2]).subarray(0, 10), [-6, 4, 0, 1, 0, 0, 1, 0, 0, 0]);
-    near(new Float32Array(vertices[1][2]).subarray(0, 10), [-1, -2, 3, 0, 0, 0, 1, 0, 0, 1]);
+    near(new Float32Array(vertices[1][2]).subarray(0, 10), [-1, -2, 3, 0, 0, 0, 1, 0, 1, 1]);
     const [[, indexOffset, indexData]] = uploads(GPUBufferUsage.INDEX);
     assert.equal(indexOffset, 0);
     assert.equal(new Set(new Uint32Array(indexData)).size, 4);

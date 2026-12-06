@@ -1,3 +1,4 @@
+import type { Texture } from '../textures.js';
 import { WebGPUMemoBuffer } from '../buffers/webgpu.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
@@ -38,6 +39,9 @@ export class WebGPUBackend extends SimJsBackend {
             indexArray: Uint32Array;
             indexOffset: number;
             indexGen: number;
+            source: Texture | null;
+            target: Texture | null;
+            shader: SimJSWebGPUShader;
             bindGroups: GPUBindGroup[];
             uniformBuffer: GPUBuffer | null;
             instanceBuffer: GPUBuffer | null;
@@ -260,8 +264,13 @@ export class WebGPUBackend extends SimJsBackend {
                   ?.as('webgpu')
                   .getBuffer() ?? null)
             : null;
+        const source = obj.getMaterial().getReadyTexture();
+        const target = obj.getTransitionMaterial()?.getReadyTexture() ?? null;
         const bindGroups =
             cached &&
+            cached.source === source &&
+            cached.target === target &&
+            cached.shader === shader &&
             cached.uniformBuffer === uniformGpuBuffer &&
             cached.instanceBuffer === instanceBuffer
                 ? cached.bindGroups
@@ -277,6 +286,9 @@ export class WebGPUBackend extends SimJsBackend {
             indexArray: indices,
             indexOffset,
             indexGen,
+            source,
+            target,
+            shader,
             bindGroups,
             uniformBuffer: uniformGpuBuffer,
             instanceBuffer
