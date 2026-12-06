@@ -343,6 +343,19 @@ test('WebGPU initializes, renders indexed instances, reuses uploads and refreshe
             a: 1
         }
     );
+    // Growing an instance batch after drawing must replace the bound GPU buffer
+    // and retain transforms that were already visible.
+    log.clear();
+    copies.setInstanceCount(33);
+    await clock.step();
+    const [[replacement, , matrices]] = uploads(GPUBufferUsage.STORAGE);
+    near(new Float32Array(matrices).subarray(28, 32), [2, 0, 0, 1]);
+    const [[bindGroup]] = log.args('createBindGroup');
+    const matrixBinding = Array.from(bindGroup.entries).find(({ binding }) => binding === 1);
+    assert.ok(matrixBinding && 'buffer' in matrixBinding.resource);
+    assert.equal(matrixBinding.resource.buffer, replacement);
+    assert.deepEqual(log.args('drawIndexed')[0], [36, 33]);
+
     sim.stop();
     backend.destroy();
     assert.equal(log.args('destroyDevice').length, 1);

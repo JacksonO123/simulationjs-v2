@@ -221,6 +221,7 @@ export function webgpu() {
     const log = record<{
         writeBuffer: [buffer: GPUBufferDescriptor, offset: number, bytes: ArrayBuffer];
         createRenderPipeline: [descriptor: GPURenderPipelineDescriptor];
+        createBindGroup: [descriptor: GPUBindGroupDescriptor];
         createTexture: [descriptor: GPUTextureDescriptor];
         beginRenderPass: [descriptor: GPURenderPassDescriptor];
     }>();

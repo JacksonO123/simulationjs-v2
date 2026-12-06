@@ -40,6 +40,7 @@ export class WebGPUBackend extends SimJsBackend {
             indexGen: number;
             bindGroups: GPUBindGroup[];
             uniformBuffer: GPUBuffer | null;
+            instanceBuffer: GPUBuffer | null;
         }
     >();
     protected buffers: GPUBuffers<'webgpu'> | null = null;
@@ -253,10 +254,18 @@ export class WebGPUBackend extends SimJsBackend {
         shader.writeUniformBuffers(obj);
         const uniformBuffer = obj.getUniformBuffer() as WebGPUMemoBuffer | null;
         const uniformGpuBuffer = uniformBuffer ? uniformBuffer.getBuffer() : null;
-        let bindGroups = cached?.bindGroups;
-        if (!bindGroups || (cached && cached.uniformBuffer !== uniformGpuBuffer)) {
-            bindGroups = shader.getBindGroups(this.sim, this.device, obj);
-        }
+        const instanceBuffer = obj.isInstance
+            ? ((obj as Instance<SimulationElement3d>)
+                  .getInstanceGpuBuffer()
+                  ?.as('webgpu')
+                  .getBuffer() ?? null)
+            : null;
+        const bindGroups =
+            cached &&
+            cached.uniformBuffer === uniformGpuBuffer &&
+            cached.instanceBuffer === instanceBuffer
+                ? cached.bindGroups
+                : shader.getBindGroups(this.sim, this.device, obj);
         for (let i = 0; i < bindGroups.length; i++) {
             this.passEncoder.setBindGroup(i, bindGroups[i]);
         }
@@ -269,7 +278,8 @@ export class WebGPUBackend extends SimJsBackend {
             indexOffset,
             indexGen,
             bindGroups,
-            uniformBuffer: uniformGpuBuffer
+            uniformBuffer: uniformGpuBuffer,
+            instanceBuffer
         });
 
         const instances = obj.isInstance

@@ -44,7 +44,7 @@ const lastWrittenUniforms = new WeakMap<
 >();
 const objectAlphaScratch = new Float32Array(1);
 
-const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el, buffers) => {
+const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el) => {
     const projBuf = el.is3d ? worldProjectionMatrix : orthogonalMatrix;
     let buffer = el.getUniformBuffer() as WebGPUMemoBuffer | null;
     if (!buffer) {
@@ -104,7 +104,13 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el,
     }
 
     if (el.isInstance) {
-        buffers[0].write((el as Instance<SimulationElement3d>).getInstanceBuffer());
+        const instance = el as Instance<SimulationElement3d>;
+        let instanceBuffer = instance.getInstanceGpuBuffer();
+        if (!instanceBuffer) {
+            instanceBuffer = new WebGPUMemoBuffer(device, defaultInfos[0].usage, 0);
+            instance.setInstanceGpuBuffer(instanceBuffer);
+        }
+        instanceBuffer.write(instance.getInstanceBuffer());
     }
 };
 
@@ -115,9 +121,12 @@ const defaultBindGroupGenerator: WebGPUBindGroupGenerator = (
     buffers: WebGPUMemoBuffer[]
 ) => {
     const shader = el.getShaderOrError().as('webgpu');
+    const instanceBuffer = el.isInstance
+        ? (el as Instance<SimulationElement3d>).getInstanceGpuBuffer()
+        : null;
     const gpuBuffers = [
         (el.getUniformBuffer() as WebGPUMemoBuffer).getBuffer(),
-        buffers[0].getBuffer()
+        (instanceBuffer?.as('webgpu') ?? buffers[0]).getBuffer()
     ];
 
     return [createBindGroup(sim, device, shader, 0, gpuBuffers)];

@@ -22,11 +22,11 @@ import {
     PlaneGeometry,
     PolygonGeometry,
     Spline2dGeometry,
+    OutlineCircleGeometry,
     SquareGeometry,
     TraceLinesGeometry as TraceLinesGeometry
 } from './geometry.js';
 import { Float32ArrayCache, internalTransitionValues, posTo2dScreen } from './internalUtils.js';
-import { mat4ByteLength } from './constants.js';
 import { globalInfo, logger } from './globals.js';
 import { SimJSShader } from './shaders/shader.js';
 import { BasicMaterial, Material, VertexColorMaterial } from './materials.js';
@@ -618,9 +618,7 @@ export abstract class SimulationElement3d {
     }
 
     getTreeVertexCount() {
-        if (this.vertexCache.shouldUpdate()) {
-            this.geometry.compute();
-        }
+        this.refreshGeometry();
 
         let vertexCount = this.geometry.getIndexes(this.isWireframe()).length;
         for (let i = 0; i < this.children.length; i++) {
@@ -639,15 +637,18 @@ export abstract class SimulationElement3d {
         return indexCount;
     }
 
+    protected refreshGeometry() {
+        if (this.geometry.hasUpdated()) {
+            this.geometry.compute();
+            this.vertexCache.updated();
+        }
+    }
+
     getVertexCallBuffer() {
         if (!this.shader) throw logger.error(SIM_ELEMENT_3D_NOT_INIT_ERROR);
 
-        const geometryHasUpdated = this.geometry.hasUpdated();
-        if (this.vertexCache.shouldUpdate() || geometryHasUpdated) {
-            if (geometryHasUpdated) {
-                this.geometry.compute();
-            }
-
+        this.refreshGeometry();
+        if (this.vertexCache.shouldUpdate()) {
             const vertices = this.geometry.getVertices();
             const stride = this.shader.getBufferLength();
             let vertexBuffer = this.vertexCache.getCache();
@@ -725,6 +726,7 @@ export class Plane extends SimulationElement3d {
 
     setPoints(newPoints: Vertex[]) {
         this.points = newPoints;
+        this.geometry.updateVertices(newPoints.map((point) => point.getPos()));
         this.vertexCache.updated();
     }
 }
@@ -917,7 +919,8 @@ export class OutlineCircle extends Circle {
     constructor(pos: Vector2, radius: number, color?: Color, detail?: number) {
         super(pos, radius, color, detail);
 
-        // this.geometry = new OutlineCircleGeometry();
+        this.geometry = new OutlineCircleGeometry(radius, this.geometry.getDetail());
+        this.setWireframe(true);
     }
 }
 
@@ -1000,6 +1003,7 @@ export class Polygon extends SimulationElement2d {
                     currentColor.b += colorChange.b * p;
                     currentColor.a += colorChange.a * p;
                 }
+                this.geometry.invalidate();
                 this.vertexCache.updated();
             },
             () => {
@@ -1021,6 +1025,7 @@ export class Polygon extends SimulationElement2d {
                 }
                 oldVertices.splice(newVertices.length, oldVertices.length);
                 oldColors.splice(newColors.length, oldColors.length);
+                this.geometry.invalidate();
                 this.vertexCache.updated();
             },
             t,
@@ -1058,12 +1063,14 @@ export class Line3d extends SimulationElement3d {
                 this.to[0] += diff[0] * p;
                 this.to[1] += diff[1] * p;
                 this.to[2] += diff[2] * p;
+                this.geometry.invalidate();
                 this.vertexCache.updated();
             },
             () => {
                 this.to[0] = pos[0];
                 this.to[1] = pos[1];
                 this.to[2] = pos[2];
+                this.geometry.invalidate();
                 this.vertexCache.updated();
             },
             t,
@@ -1101,11 +1108,13 @@ export class Line2d extends SimulationElement2d {
             (p) => {
                 this.to[0] += diff[0] * p;
                 this.to[1] += diff[1] * p;
+                this.geometry.invalidate();
                 this.vertexCache.updated();
             },
             () => {
                 this.to[0] = tempPos[0];
                 this.to[1] = tempPos[1];
+                this.geometry.invalidate();
                 this.vertexCache.updated();
             },
             t,
@@ -1489,6 +1498,7 @@ export class Spline2d extends SimulationElement2d {
     }
 
     getVertexCallBuffer() {
+        this.refreshGeometry();
         if (this.vertexCache.shouldUpdate()) {
             this.setVertexColors();
         }
@@ -1636,6 +1646,7 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     private obj: T;
     private instanceMatrix: Mat4[];
     private matrixBuffer: Float32Array;
+    private instanceGpuBuffer: MemoBuffer | null = null;
     private baseMat: Mat4;
     private maxInstances: number;
     isInstance = true;
@@ -1643,75 +1654,66 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     constructor(obj: T, numInstances: number) {
         super(vector3(), vector3());
 
-        // 32 matrices
         this.maxInstances = 32;
-        this.matrixBuffer = new Float32Array(this.maxInstances * mat4ByteLength);
+        this.baseMat = matrix4();
+        this.matrixBuffer = new Float32Array(this.maxInstances * this.baseMat.length);
         obj.isInstanced = true;
         this.obj = obj;
         this.instanceMatrix = [];
         this.is3d = obj.is3d;
         this.geometry = new BlankGeometry();
 
-        this.baseMat = matrix4();
-
-        for (let i = 0; i < numInstances; i++) {
-            const clone = cloneBuf(this.baseMat);
-            this.instanceMatrix.push(clone);
-        }
+        this.setInstanceCount(numInstances);
     }
 
     setInstanceCount(numInstances: number, forceResizeBuffer = false) {
-        if (numInstances < 0) throw logger.error('Num instances is less than 0');
+        if (numInstances < 0) {
+            throw logger.error(
+                numInstances < 0
+                    ? 'Num instances is less than 0'
+                    : 'Num instances must be an integer'
+            );
+        }
+
+        const matrixLength = this.baseMat.length;
+        const retained = Math.min(numInstances, this.instanceMatrix.length);
         if (numInstances > this.maxInstances || forceResizeBuffer) {
-            this.maxInstances = numInstances;
-            this.matrixBuffer = new Float32Array(numInstances * mat4ByteLength);
+            const capacity = Math.max(1, numInstances);
+            const replacement = new Float32Array(capacity * matrixLength);
+            replacement.set(this.matrixBuffer.subarray(0, retained * matrixLength));
+            this.matrixBuffer = replacement;
+            this.maxInstances = capacity;
         }
 
-        const oldLen = this.instanceMatrix.length;
-        if (numInstances < oldLen) {
-            const diff = oldLen - numInstances;
-            this.instanceMatrix.splice(oldLen - diff, diff);
-            return;
-        }
-
-        const oldArr = this.instanceMatrix;
-        this.instanceMatrix = Array(numInstances);
-
-        for (let i = 0; i < numInstances; i++) {
-            if (i < oldLen) {
-                this.instanceMatrix[i] = oldArr[i];
-                continue;
-            }
-
-            const clone = cloneBuf(this.baseMat);
-            this.instanceMatrix[i] = clone;
+        this.instanceMatrix.length = retained;
+        for (let i = retained; i < numInstances; i++) {
+            this.instanceMatrix.push(cloneBuf(this.baseMat));
+            this.matrixBuffer.set(this.baseMat, i * matrixLength);
         }
     }
 
     setInstance(instance: number, transformation: Mat4) {
-        if (instance >= this.instanceMatrix.length || instance < 0) return;
-        this.instanceMatrix[instance] = transformation;
-
-        for (let i = 0; i < transformation.length; i++) {
-            this.matrixBuffer[i + instance * transformation.length] = transformation[i];
+        if (instance >= this.instanceMatrix.length || instance < 0) {
+            return;
         }
+
+        this.instanceMatrix[instance] = transformation;
+        this.matrixBuffer.set(transformation, instance * this.baseMat.length);
     }
 
-    // private mapBuffer() {
-    //     const device = globalInfo.getDevice();
-    //     if (!device) return;
+    getInstanceGpuBuffer() {
+        return this.instanceGpuBuffer;
+    }
 
-    //     const minSize = this.maxInstances * mat4ByteLength;
-    //     const size = Math.max(minSize, this.instanceMatrix.length);
-    //     this.matrixBuffer.setSize(size);
+    setInstanceGpuBuffer(buffer: MemoBuffer) {
+        this.instanceGpuBuffer = buffer;
+    }
 
-    //     const gpuBuffer = this.matrixBuffer.getBuffer();
-    //     const buf = new Float32Array(this.instanceMatrix.map((mat) => [...mat]).flat());
-    //     device.queue.writeBuffer(gpuBuffer, 0, buf.buffer, buf.byteOffset, buf.byteLength);
-    //     gpuBuffer.unmap();
-
-    //     this.hasMapped = true;
-    // }
+    delete() {
+        this.instanceGpuBuffer?.destroy();
+        this.instanceGpuBuffer = null;
+        super.delete();
+    }
 
     getInstanceMatrices() {
         return this.instanceMatrix;

@@ -200,6 +200,10 @@ export abstract class Geometry<T extends EmptyParams> {
         return this.vertices;
     }
 
+    invalidate() {
+        this.updated = true;
+    }
+
     hasUpdated() {
         return this.updated;
     }
@@ -207,15 +211,21 @@ export abstract class Geometry<T extends EmptyParams> {
 
 export class PlaneGeometry extends Geometry<EmptyParams> {
     protected params = {};
+    private points: Vector3[];
 
     constructor(vertices: Vector3[]) {
         super('strip');
-        this.vertices = vertices;
-        this.triangulate();
+        this.points = vertices;
+        this.compute();
     }
 
     updateVertices(vertices: Vector3[]) {
-        this.vertices = vertices;
+        this.points = vertices;
+        this.compute();
+    }
+
+    computeVertices() {
+        this.vertices = [...this.points];
         this.triangulate();
     }
 }
@@ -247,14 +257,17 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
 
     setWidth(width: number) {
         this.params.width = width;
+        this.invalidate();
     }
 
     setHeight(height: number) {
         this.params.height = height;
+        this.invalidate();
     }
 
     setDepth(depth: number) {
         this.params.depth = depth;
+        this.invalidate();
     }
 
     computeVertices() {
@@ -279,6 +292,7 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
         this.params.width = width;
         this.params.height = height;
         this.params.depth = depth;
+        this.invalidate();
     }
 }
 
@@ -300,10 +314,12 @@ export class SquareGeometry extends Geometry<SquareGeometryParams> {
 
     setWidth(width: number) {
         this.params.width = width;
+        this.invalidate();
     }
 
     setHeight(height: number) {
         this.params.height = height;
+        this.invalidate();
     }
 
     computeVertices(): void {
@@ -337,6 +353,7 @@ export class CircleGeometry extends Geometry<CircleGeometryParams> {
 
     setDetail(detail: number) {
         this.params.detail = detail;
+        this.invalidate();
     }
 
     getDetail() {
@@ -345,6 +362,7 @@ export class CircleGeometry extends Geometry<CircleGeometryParams> {
 
     setRadius(radius: number) {
         this.params.radius = radius;
+        this.invalidate();
     }
 
     getRadius() {
@@ -374,7 +392,13 @@ export class CircleGeometry extends Geometry<CircleGeometryParams> {
     }
 }
 
-export class OutlineCircleGeometry {}
+export class OutlineCircleGeometry extends CircleGeometry {
+    triangulate() {
+        super.triangulate();
+        this.wireframeOrder = createIndexArray(this.vertices.length);
+        if (this.wireframeOrder.length > 0) this.wireframeOrder.push(0);
+    }
+}
 
 export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
     protected params: Spline2dGeometryParams;
@@ -400,10 +424,12 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
 
     updateInterpolationStart(start: number) {
         this.params.interpolateStart = Math.min(1, Math.max(0, start));
+        this.invalidate();
     }
 
     updateInterpolationLimit(limit: number) {
         this.params.interpolateLimit = Math.min(1, Math.max(0, limit));
+        this.invalidate();
     }
 
     getInterpolationStart() {
@@ -433,11 +459,13 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
         }
 
         this.params.points[pointIndex] = newPoint;
+        this.invalidate();
         this.computeCurves();
     }
 
     updateThickness(thickness: number) {
         this.params.thickness = thickness;
+        this.invalidate();
     }
 
     getCurves() {
