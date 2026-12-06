@@ -248,6 +248,8 @@ export class Simulation {
     private transparentDepths = new WeakMap<SimulationElement3d, number>();
     private transparentElements: CachedArray<SimulationElement3d>;
     private backend: SimJsBackend;
+    private renderStamp: object | null = null;
+    getRenderStamp() { return this.renderStamp; }
     private camera: Camera;
     private shadersToInit: SimJSShader[];
     private scratchBuffers = {
@@ -552,6 +554,8 @@ export class Simulation {
             worldProjectionMatrix.set(this.worldProjection);
             orthogonalMatrix.set(this.orthogonalProjection);
 
+            this.renderStamp = {};
+            try {
             backend.preRender(this.scene);
 
             this.transparentElements.reset();
@@ -581,6 +585,7 @@ export class Simulation {
             this.camera.updateConsumed();
 
             backend.finishRender();
+            } finally { this.renderStamp = null; }
         };
 
         this.scheduleFrame();
