@@ -317,6 +317,10 @@ export class Simulation {
     }
 
     add(el: SimulationElement3d, id?: string) {
+        if (!(el instanceof SimulationElement3d)) throw logger.error('Cannot add invalid SimulationElement');
+        if (this.scene.includes(el)) { if (id) el.setId(id); return; }
+        el.getParent()?.remove(el);
+        if (el.getParentSim() && el.getParentSim() !== this) el.getParentSim()!.remove(el, true);
         addToScene(this, el, id);
     }
 

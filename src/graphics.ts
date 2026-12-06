@@ -150,6 +150,7 @@ export abstract class SimulationElement3d {
     }
 
     emptyShallow() {
+        for (const child of this.children) { child.parent = null; child.softDelete(); }
         this.children = [];
     }
 
@@ -158,7 +159,7 @@ export abstract class SimulationElement3d {
             this.children[i].empty();
         }
 
-        this.children = [];
+        this.emptyShallow();
     }
 
     getId() {
@@ -173,52 +174,52 @@ export abstract class SimulationElement3d {
         return this.material.getColor();
     }
 
-    add(el: SimulationElement3d, id?: string) {
-        el.setParent(this);
-        if (id) el.setId(id);
-        this.children.push(el);
-
-        if (this.sim && el.getParentSim() !== this.sim) {
-            el.onAddToScene(this.sim);
+    private validateChild(el: SimulationElement3d) {
+        if (el === this) throw new Error('Scene hierarchy cycle');
+        for (let node = this.parent; node; node = node.parent) {
+            if (node === el) throw new Error('Scene hierarchy cycle');
         }
+    }
+
+    add(el: SimulationElement3d, id?: string) {
+        this.validateChild(el);
+        if (id) el.setId(id);
+        if (el.parent === this) return;
+        el.parent?.remove(el);
+        el.sim?.remove(el, true);
+        this.children.push(el);
+        el.parent = this;
+        if (this.sim && el.sim !== this.sim) el.onAddToScene(this.sim);
     }
 
     remove(el: SimulationElement3d) {
-        for (let i = 0; i < this.children.length; i++) {
-            if (this.children[i] === el) {
-                this.children.splice(i, 1);
-                break;
-            }
-        }
+        const index = this.children.indexOf(el);
+        if (index < 0) return;
+        this.children.splice(index, 1);
+        el.parent = null;
+        el.softDelete();
     }
 
     removeId(id: string) {
-        for (let i = 0; i < this.children.length; i++) {
-            if (this.children[i].getId() === id) {
-                this.children.splice(i, 1);
-                break;
-            }
-        }
+        const child = this.children.find(el => el.getId() === id);
+        if (child) this.remove(child);
     }
 
-    getChildren() {
-        return this.children;
-    }
+    getChildren() { return this.children.slice(); }
 
     setChildren(elements: SimulationElement3d[]) {
-        this.children = elements;
+        const next = [...new Set(elements)];
+        for (const child of next) this.validateChild(child);
+        this.emptyShallow();
+        for (const el of next) this.add(el);
     }
 
-    getChildrenInfos() {
-        return this.children;
-    }
+    getChildrenInfos() { return this.children; }
+    hasChildren() { return this.children.length > 0; }
 
-    hasChildren() {
-        return this.children.length > 0;
-    }
-
-    setParent(parent: SimulationElement3d) {
-        this.parent = parent;
+    setParent(parent: SimulationElement3d | null) {
+        if (parent) parent.add(this);
+        else this.parent?.remove(this);
     }
 
     getParent() {

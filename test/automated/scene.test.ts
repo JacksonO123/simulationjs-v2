@@ -316,3 +316,14 @@ test('material setters and explicit in-place edits invalidate the vertex cache',
     tile.getMaterial().touchColors();
     assert.equal(tile.getVertexCallBuffer()[5], 1);
 });
+
+test('reparenting detaches the previous owner and rejects ancestor cycles', () => {
+    const a = new EmptyElement(), b = new EmptyElement(), child = new EmptyElement();
+    a.add(child);
+    b.add(child);
+    assert.deepEqual(a.getChildren(), []);
+    assert.equal(child.getParent(), b);
+    assert.throws(() => child.add(b), /cycle/);
+    b.remove(child);
+    assert.equal(child.getParent(), null);
+});
