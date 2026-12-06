@@ -591,3 +591,25 @@ test('WebGPU recreates object buffers on device changes and rewrites uniforms af
     assert.ok(b.draw().length > 0);
     assert.equal(b.log.args('createBindGroup').length, 1);
 });
+
+test('transparent 3D siblings swap draw order when the camera turns around', async t => {
+    const clock = installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const camera = new api.Camera(vector3());
+    const sim = new Simulation(canvas, { backend: 'webgl', camera });
+    const a = new Cube(vector3(0,0,-5),1,1,1,color(255,0,0,0.5));
+    const b = new Cube(vector3(0,0,-10),1,1,1,color(0,255,0,0.5));
+    sim.add(b); sim.add(a);
+    const draw = t.mock.method(sim.getBackend(), 'draw', () => {});
+    sim.start();
+    await Promise.resolve();
+    await clock.step();
+    assert.deepEqual(draw.mock.calls.map(c => c.arguments[0]), [b,a]);
+    draw.mock.resetCalls();
+    await camera.moveTo(vector3(0,0,-15));
+    await camera.rotateTo(vector3(0,Math.PI,0));
+    await clock.step();
+    assert.deepEqual(draw.mock.calls.map(c => c.arguments[0]), [a,b]);
+    sim.stop();
+});
