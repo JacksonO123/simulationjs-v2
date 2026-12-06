@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>SimulationJS pixel tests</title>
+        <script type="importmap">
+            { "imports": { "wgpu-matrix": "/wgpu-matrix.mjs" } }
+        </script>
+    </head>
+    <body>
+        <script type="module">
+            import('./pixels.js').catch((error) =>
+                fetch('/__pixel_results', {
+                    method: 'POST',
+                    body: JSON.stringify({ error: String(error) })
+                })
+            );
+        </script>
+    </body>
+</html>
