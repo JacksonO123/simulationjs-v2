@@ -245,6 +245,7 @@ export class Simulation {
         if (parent) this.handleCanvasResize(parent);
     };
     private initialized = false;
+    private initialization: Promise<void> | null = null;
     private resizeEvents: ((width: number, height: number) => void)[];
     private frameRateView: FrameRateView;
     private transparentDepths = new WeakMap<SimulationElement3d, number>();
@@ -394,7 +395,7 @@ export class Simulation {
 
     scheduleShaderInit(shader: SimJSShader) {
         this.assertActive();
-        if (this.backend.isInitialized()) {
+        if (this.initialized) {
             this.backend.initShader(shader);
             return;
         }
@@ -417,43 +418,49 @@ export class Simulation {
         return this.camera;
     }
 
-    start() {
-        this.assertActive();
+    start(): Promise<void> {
+        if (this.disposed) return Promise.reject(new Error('Simulation disposed'));
+        this.running = true;
         if (this.initialized) {
-            this.running = true;
             this.scheduleFrame();
-            return;
+            return Promise.resolve();
+        }
+        if (this.initialization) return this.initialization;
+        this.initialization = this.initialize()
+            .catch((error) => {
+                this.stop();
+                this.backend.destroy();
+                throw error;
+            })
+            .finally(() => {
+                this.initialization = null;
+            });
+        return this.initialization;
+    }
+
+    private async initialize() {
+        if (!this.canvasRef) throw new Error('Missing simulation canvas');
+        const screenSize = vector2(this.canvasRef.width, this.canvasRef.height);
+        this.camera.setScreenSize(screenSize);
+
+        const canvas = this.canvasRef;
+        canvas.width = canvas.clientWidth * devicePixelRatio;
+        canvas.height = canvas.clientHeight * devicePixelRatio;
+
+        await this.backend.init(this.canvasRef);
+
+        if (this.disposed) throw new Error('Simulation disposed during startup');
+        const backendType = this.backend.getBackendType();
+        for (let i = 0; i < this.shadersToInit.length; i++) {
+            const shaderBackendType = this.shadersToInit[i].getCompatibleBackend();
+            if (shaderBackendType === backendType) {
+                this.backend.initShader(this.shadersToInit[i]);
+            }
         }
 
-        (async () => {
-            if (this.canvasRef === null) return;
-
-            const screenSize = vector2(this.canvasRef.width, this.canvasRef.height);
-            this.camera.setScreenSize(screenSize);
-
-            const canvas = this.canvasRef;
-            canvas.width = canvas.clientWidth * devicePixelRatio;
-            canvas.height = canvas.clientHeight * devicePixelRatio;
-
-            this.initialized = true;
-            this.running = true;
-
-            await this.backend.init(this.canvasRef);
-
-            if (this.disposed) {
-                this.backend.destroy();
-                return;
-            }
-            const backendType = this.backend.getBackendType();
-            for (let i = 0; i < this.shadersToInit.length; i++) {
-                const shaderBackendType = this.shadersToInit[i].getCompatibleBackend();
-                if (shaderBackendType === backendType) {
-                    this.backend.initShader(this.shadersToInit[i]);
-                }
-            }
-
-            this.render(canvas, this.backend);
-        })();
+        this.render(canvas, this.backend);
+        this.initialized = true;
+        this.shadersToInit.length = 0;
     }
 
     private scheduleFrame() {
