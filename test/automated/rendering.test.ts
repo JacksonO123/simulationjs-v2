@@ -489,3 +489,23 @@ test('texture-only material animation preserves packed vertices between frames',
     await clock.drain();
     await animation;
 });
+
+test('concurrent starts share a failure and a later start retries', async t => {
+    installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const backend = sim.getBackend();
+    const original = backend.init.bind(backend);
+    let calls = 0;
+    backend.init = async canvas => {
+        if (++calls === 1) throw new Error('startup probe');
+        await original(canvas);
+    };
+    const first = sim.start();
+    assert.equal(sim.start(), first);
+    await assert.rejects(first, /startup probe/);
+    await sim.start();
+    assert.equal(calls, 2);
+    sim.stop();
+});

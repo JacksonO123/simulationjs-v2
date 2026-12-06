@@ -238,6 +238,7 @@ export class Simulation {
     private eventDisposers: (() => void)[] = [];
     private readonly resizeListener: () => void;
     private initialized = false;
+    private initialization: Promise<void> | null = null;
     private resizeEvents: ((width: number, height: number) => void)[];
     private frameRateView: FrameRateView;
     private transparentDepths = new WeakMap<SimulationElement3d, number>();
@@ -369,7 +370,7 @@ export class Simulation {
     }
 
     scheduleShaderInit(shader: SimJSShader) {
-        if (this.backend.isInitialized()) {
+        if (this.initialized) {
             this.backend.initShader(shader);
             return;
         }
@@ -391,17 +392,24 @@ export class Simulation {
         return this.camera;
     }
 
-    start() {
-        if (this.disposed) throw new Error('Simulation disposed');
+    start(): Promise<void> {
+        if (this.disposed) return Promise.reject(new Error('Simulation disposed'));
+        this.running = true;
         if (this.initialized) {
-            this.running = true;
             this.scheduleFrame();
-            return;
+            return Promise.resolve();
         }
+        if (this.initialization) return this.initialization;
+        this.initialization = this.initialize().catch(error => {
+            this.stop();
+            this.backend.destroy();
+            throw error;
+        }).finally(() => { this.initialization = null; });
+        return this.initialization;
+    }
 
-        (async () => {
-            if (this.canvasRef === null) return;
-
+    private async initialize() {
+            if (!this.canvasRef) throw new Error('Missing simulation canvas');
             const screenSize = vector2(this.canvasRef.width, this.canvasRef.height);
             this.camera.setScreenSize(screenSize);
 
@@ -409,12 +417,11 @@ export class Simulation {
             canvas.width = canvas.clientWidth * devicePixelRatio;
             canvas.height = canvas.clientHeight * devicePixelRatio;
 
-            this.initialized = true;
-            this.running = true;
+
 
             await this.backend.init(this.canvasRef);
 
-            if (this.disposed) { this.backend.destroy(); return; }
+            if (this.disposed) throw new Error('Simulation disposed during startup');
             const backendType = this.backend.getBackendType();
             for (let i = 0; i < this.shadersToInit.length; i++) {
                 const shaderBackendType = this.shadersToInit[i].getCompatableBackend();
@@ -424,7 +431,8 @@ export class Simulation {
             }
 
             this.render(canvas, this.backend);
-        })();
+            this.initialized = true;
+            this.shadersToInit.length = 0;
     }
 
     private scheduleFrame() {
