@@ -103,7 +103,7 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         for (const attribute of layout.attributeLocations) {
             const name = Object.keys(attribute)[0];
             attributeLocations.push([name, gl.getAttribLocation(program, name)]);
-            bufferLength += attribute[name];
+            if (name !== 'instanceMatrix') bufferLength += attribute[name];
         }
         this.bufferLength = bufferLength;
 
