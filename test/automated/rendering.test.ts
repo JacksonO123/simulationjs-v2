@@ -457,3 +457,13 @@ test('transparent 3D siblings swap draw order when the camera turns around', asy
     assert.deepEqual(draw.mock.calls.map(c => c.arguments[0]), [a,b]);
     sim.stop();
 });
+
+test('WebGL packs a square into four ten-float vertex records', t => {
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const tile = new Square(vector2(), 4, 4);
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    assert.equal(tile.getVertexCallBuffer().byteLength, 160);
+});
