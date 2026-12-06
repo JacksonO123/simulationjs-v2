@@ -469,3 +469,23 @@ test('WebGL packs a square into four ten-float vertex records', t => {
     api.defaultWebGLShader.init(gl);
     assert.equal(tile.getVertexCallBuffer().byteLength, 160);
 });
+
+test('texture-only material animation preserves packed vertices between frames', async t => {
+    const clock = installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const tile = new Square(vector2(), 4, 4, color(255,255,255));
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    tile.getVertexCallBuffer();
+    const version = tile.getVertexCacheVersion();
+    const material = tile.getMaterial().clone();
+    material.setTexture(api.Texture.from({ width:1, height:1, data:new Uint8ClampedArray([0,0,0,255]) }));
+    const animation = tile.setMaterial(material, 0.1);
+    await clock.step(25);
+    tile.getVertexCallBuffer();
+    assert.equal(tile.getVertexCacheVersion(), version);
+    await clock.drain();
+    await animation;
+});
