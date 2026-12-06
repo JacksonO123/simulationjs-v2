@@ -156,9 +156,14 @@ export class WebGPUBackend extends SimJsBackend<{
         const texture = device.createTexture({
             size,
             format: 'rgba8unorm',
-            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST |
+                (data.source instanceof Uint8Array ? 0 : GPUTextureUsage.RENDER_ATTACHMENT)
         });
-        device.queue.writeTexture({ texture }, data.pixels, { bytesPerRow: data.width * 4 }, size);
+        if (data.source instanceof Uint8Array) {
+            device.queue.writeTexture({ texture }, data.source, { bytesPerRow: data.width * 4 }, size);
+        } else {
+            device.queue.copyExternalImageToTexture({ source: data.source }, { texture }, size);
+        }
         const addressMode = data.repeat ? 'repeat' : 'clamp-to-edge';
         const sampler = device.createSampler({
             minFilter: data.filter,
