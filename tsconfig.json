@@ -20,7 +20,6 @@
     "exclude": [
         "test",
         "dist",
-        "node_modules",
-        "eslint.config.ts"
+        "node_modules"
     ]
 }

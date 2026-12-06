@@ -1,4 +1,4 @@
-import { Simulation, Square, color, vector2, vector3, type BackendType } from '../../dist/index.js';
+import { BasicMaterial, Simulation, Square, Texture, color, vector2, vector3, type BackendType } from '../../dist/index.js';
 
 const size = 32;
 const background = [0, 0, 255] as const;
@@ -33,6 +33,7 @@ async function rectangle(
     );
     await square.moveTo(vector3((left + right) / 2, -(top + bottom) / 2, depth));
     sim.add(square);
+    return square;
 }
 
 async function render(backendType: BackendType, scene: (simulation: Simulation) => Promise<void>) {
@@ -99,6 +100,28 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
 
 async function run() {
     const scene = async (sim: Simulation) => {
+        const tile = await rectangle(sim, 0, 0, 4, 4, -1, [192, 255, 255, 255]);
+        tile.setTexture(Texture.from(new ImageData(new Uint8ClampedArray([
+            255, 255, 255, 255, 0, 0, 0, 255,
+            255, 0, 0, 255, 255, 255, 255, 0
+        ]), 2, 2), { filter: 'nearest' }));
+        const image = document.createElement('canvas');
+        image.width = image.height = 1;
+        const ctx = image.getContext('2d')!;
+        ctx.fillStyle = '#00ff00';
+        ctx.fillRect(0, 0, 1, 1);
+        const loading = new Texture(image.toDataURL());
+        const blend = await rectangle(sim, 4, 0, 8, 4, -1, [255, 255, 255, 255]);
+        blend.setTexture(loading, { whileLoading: 'hidden' });
+        if (!blend.getMaterial().hidesWhileLoading()) throw new Error('Expected hidden fallback');
+        const red = Texture.from(new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1));
+        blend.setTexture(red);
+        await loading.getPromise();
+        if (blend.getMaterial().getTexture() !== red) throw new Error('Late load replaced texture');
+        const target = new BasicMaterial(color(255, 255, 255));
+        target.setTexture(loading);
+        // Hold the transition at its midpoint for the frame readback.
+        void blend.setMaterial(target, 1, () => 0.5);
         // The scene draws the near green shape first. The farther red shape must
         // respect its depth in the overlap even though it draws later.
         await rectangle(sim, 4, 6, 20, 22, -4, [255, 0, 0, 255]);

@@ -162,6 +162,7 @@ export function webgl() {
         'linkProgram',
         'shaderSource',
         'uniform1f',
+        'depthMask', 'activeTexture', 'bindTexture', 'texImage2D', 'texParameteri', 'uniform1i',
         'uniformMatrix4fv',
         'useProgram',
         'vertexAttribDivisor',
@@ -205,7 +206,7 @@ export function webgl() {
             );
         }
     );
-    for (const method of ['createBuffer', 'createProgram', 'createShader']) {
+    for (const method of ['createBuffer', 'createProgram', 'createShader', 'createTexture']) {
         gl[method] = log.add(method, () => ({}));
     }
     gl.getShaderParameter = log.add('getShaderParameter', () => true);
@@ -260,12 +261,14 @@ export function webgpu() {
                     data.slice(byteOffset, byteOffset + byteLength)
                 );
             },
+            writeTexture: log.add('writeTexture'),
             submit: log.add('submit')
         },
         createBuffer: log.add('createBuffer', (descriptor: GPUBufferDescriptor) => ({
             ...descriptor,
             destroy: log.add('destroyBuffer')
         })),
+        createSampler: log.add('createSampler', resource),
         createTexture: log.add('createTexture', texture),
         createShaderModule: log.add('createShaderModule', resource),
         createBindGroupLayout: log.add('createBindGroupLayout', resource),

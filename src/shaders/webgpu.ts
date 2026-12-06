@@ -1,3 +1,4 @@
+import { getWhiteTexture } from '../textures.js';
 import { WebGPUMemoBuffer } from '../buffers/webgpu.js';
 import { mat4ByteLength, modelProjMatOffset, objectAlphaOffset } from '../constants.js';
 import { logger } from '../globals.js';
@@ -40,7 +41,7 @@ const defaultInfos = [
 
 const lastWrittenUniforms = new WeakMap<
     SimulationElement3d,
-    { projection: Mat4; model: Mat4; objectAlpha: number }
+    { projection: Mat4; model: Mat4; objectAlpha: number; mix: number }
 >();
 const objectAlphaScratch = new Float32Array(1);
 
@@ -63,6 +64,7 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
         last = {
             projection: new Float32Array(mat4ByteLength / 4) as Mat4,
             model: new Float32Array(mat4ByteLength / 4) as Mat4,
+            mix: 0,
             objectAlpha: Number.NaN
         };
         lastWrittenUniforms.set(el, last);
@@ -103,6 +105,13 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
         last.objectAlpha = objectAlpha;
     }
 
+    const mix = el.getMaterialMix();
+    if (mix !== last.mix) {
+        objectAlphaScratch[0] = mix;
+        device.queue.writeBuffer(buffer.getBuffer(), objectAlphaOffset + 4, objectAlphaScratch.buffer, 0, 4);
+        last.mix = mix;
+    }
+
     if (el.isInstance) {
         const instance = el as Instance<SimulationElement3d>;
         let instanceBuffer = instance.getInstanceGpuBuffer();
@@ -129,6 +138,15 @@ const defaultBindGroupGenerator: WebGPUBindGroupGenerator = (
         (instanceBuffer?.as('webgpu') ?? buffers[0]).getBuffer()
     ];
 
+    if (shader === defaultWebGPUShader || shader === defaultWebGPUVertexColorShader) {
+        const source = (el.getMaterial().getReadyTexture() ?? getWhiteTexture(device)).getWebGPUResource(device);
+        const target = (el.getTransitionMaterial()?.getReadyTexture() ?? getWhiteTexture(device)).getWebGPUResource(device);
+        return [device.createBindGroup({ layout: shader.getBindGroupLayouts(sim)[0], entries: [
+            ...gpuBuffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
+            { binding: 2, resource: source.view }, { binding: 3, resource: source.sampler },
+            { binding: 4, resource: target.view }, { binding: 5, resource: target.sampler }
+        ] })];
+    }
     return [createBindGroup(sim, device, shader, 0, gpuBuffers)];
 };
 
@@ -293,11 +311,17 @@ const defaultWebGPUShaderSource = `struct Uniforms {
   worldProjectionMatrix: mat4x4<f32>,
   modelProjectionMatrix: mat4x4<f32>,
   objectAlpha: f32,
+  materialMix: f32,
 }
   
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
 @group(0) @binding(1) var<storage> instanceMatrices: array<mat4x4f>;
+
+@group(0) @binding(2) var surface: texture_2d<f32>;
+@group(0) @binding(3) var surfaceSampler: sampler;
+@group(0) @binding(4) var destination: texture_2d<f32>;
+@group(0) @binding(5) var destinationSampler: sampler;
 
 struct VertexOutput {
   @builtin(position) Position: vec4<f32>,
@@ -334,9 +358,16 @@ fn fragment_main(
   @location(1) fragColor: vec4<f32>,
   @location(2) fragPosition: vec4<f32>
 ) -> @location(0) vec4<f32> {
-  return vec4(fragColor.rgb, fragColor.a * uniforms.objectAlpha);
+  return mix(textureSample(surface, surfaceSampler, fragUV), textureSample(destination, destinationSampler, fragUV), uniforms.materialMix) * vec4(fragColor.rgb, fragColor.a * uniforms.objectAlpha);
 }
 `;
+
+const textureBindings: GPUBindGroupLayoutEntry[] = [
+    { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+    { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+    { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+    { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: {} }
+];
 
 export const defaultWebGPUShader = new SimJSWebGPUShader(
     defaultWebGPUShaderSource,
@@ -356,7 +387,8 @@ export const defaultWebGPUShader = new SimJSWebGPUShader(
                     buffer: {
                         type: 'read-only-storage'
                     }
-                } as GPUBindGroupLayoutEntry
+                } as GPUBindGroupLayoutEntry,
+                ...textureBindings
             ]
         }
     ],
@@ -402,7 +434,8 @@ export const defaultWebGPUVertexColorShader = new SimJSWebGPUShader(
                     buffer: {
                         type: 'read-only-storage'
                     }
-                } as GPUBindGroupLayoutEntry
+                } as GPUBindGroupLayoutEntry,
+                ...textureBindings
             ]
         }
     ],

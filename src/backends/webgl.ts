@@ -79,6 +79,7 @@ export class WebGLBackend extends SimJsBackend {
         const clearColor = this.clearColor.toObject();
         gl.clearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
         gl.clearDepth(1.0);
+        gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
 
@@ -88,6 +89,7 @@ export class WebGLBackend extends SimJsBackend {
         gl.viewport(0, 0, screenSize[0], screenSize[1]);
         const clearColor = this.clearColor.toObject();
         gl.clearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
+        gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
 
@@ -97,6 +99,7 @@ export class WebGLBackend extends SimJsBackend {
 
         const clearColor = this.clearColor.toObject();
         gl.clearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
+        gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
     finishRender() {}
@@ -185,6 +188,7 @@ export class WebGLBackend extends SimJsBackend {
             ? (obj as Instance<SimulationElement3d>).getInstanceCount()
             : 1;
 
+        gl.depthMask(!obj.isTransparent());
         gl.drawElementsInstanced(mode, indices.length, type, indexOffset, instances);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     }
