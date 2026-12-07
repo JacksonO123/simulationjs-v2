@@ -1,4 +1,6 @@
 export type TextureOptions = {
+    /** Supply known alpha usage to skip pixel readback for URL images. */
+    alpha?: 'auto' | 'opaque' | 'blend';
     filter?: 'nearest' | 'linear';
     wrap?: 'repeat' | 'clamp';
 };
@@ -10,6 +12,8 @@ export class Texture {
     private pixels: Uint8Array<ArrayBuffer> | null = null;
     private width = 0;
     private height = 0;
+    private image: HTMLImageElement | null = null;
+    private readonly alpha: NonNullable<TextureOptions['alpha']>;
     private disposed = false;
     private transparent = false;
     private readonly promise: Promise<Texture>;
@@ -26,6 +30,7 @@ export class Texture {
     private readonly repeat: boolean;
 
     constructor(source: string | Source, options: TextureOptions = {}) {
+        this.alpha = options.alpha ?? 'auto';
         this.filter = options.filter ?? 'linear';
         this.repeat = options.wrap === 'repeat';
         if (typeof source === 'string') {
@@ -48,7 +53,13 @@ export class Texture {
         image.src = url;
         await image.decode();
         if (this.disposed) throw new Error('Texture disposed during load');
-        this.snapshot(image);
+        if (this.alpha === 'auto') this.snapshot(image);
+        else {
+            this.image = image;
+            this.width = image.naturalWidth;
+            this.height = image.naturalHeight;
+            this.transparent = this.alpha === 'blend';
+        }
         return this;
     }
 
@@ -68,7 +79,10 @@ export class Texture {
         }
         this.width = image.width;
         this.height = image.height;
-        this.pixels = new Uint8Array(image.data);
+        // Canvas readback already produced private storage. Copy only caller-owned pixels.
+        this.pixels = 'data' in source ? new Uint8Array(image.data)
+            : new Uint8Array(image.data.buffer as ArrayBuffer, image.data.byteOffset, image.data.byteLength);
+        if (this.alpha !== 'auto') { this.transparent = this.alpha === 'blend'; return; }
         for (let i = 3; i < this.pixels.length; i += 4) {
             if (this.pixels[i] < 255) {
                 this.transparent = true;
@@ -81,7 +95,7 @@ export class Texture {
         return this.promise;
     }
     isReady() {
-        return this.pixels !== null;
+        return this.pixels !== null || this.image !== null;
     }
     isTransparent() {
         return this.isReady() && this.transparent;
@@ -90,10 +104,11 @@ export class Texture {
     getWebGLResource(gl: WebGL2RenderingContext) {
         let texture = this.glResources.get(gl);
         if (!texture) {
-            if (!this.pixels) throw new Error('Texture unavailable');
+            if (!this.isReady()) throw new Error('Texture unavailable');
             texture = gl.createTexture();
             gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.texImage2D(
+            if (this.image) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.image);
+            else gl.texImage2D(
                 gl.TEXTURE_2D,
                 0,
                 gl.RGBA,
@@ -102,7 +117,7 @@ export class Texture {
                 0,
                 gl.RGBA,
                 gl.UNSIGNED_BYTE,
-                this.pixels
+                this.pixels!
             );
             const filter = this.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
             const wrap = this.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
@@ -118,16 +133,17 @@ export class Texture {
     getWebGPUResource(device: GPUDevice) {
         let resource = this.gpuResources.get(device);
         if (!resource) {
-            if (!this.pixels) throw new Error('Texture unavailable');
+            if (!this.isReady()) throw new Error('Texture unavailable');
             const size = { width: this.width, height: this.height };
             const texture = device.createTexture({
                 size,
                 format: 'rgba8unorm',
-                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | (this.image ? GPUTextureUsage.RENDER_ATTACHMENT : 0)
             });
-            device.queue.writeTexture(
+            if (this.image) device.queue.copyExternalImageToTexture({ source: this.image }, { texture }, size);
+            else device.queue.writeTexture(
                 { texture },
-                this.pixels,
+                this.pixels!,
                 { bytesPerRow: this.width * 4 },
                 size
             );
@@ -146,6 +162,7 @@ export class Texture {
 
     dispose() {
         this.disposed = true;
+        this.image = null;
         this.pixels = null;
         for (const [gl, texture] of this.glResources) gl.deleteTexture(texture);
         for (const resource of this.gpuResources.values()) resource.texture.destroy();

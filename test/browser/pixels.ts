@@ -121,7 +121,7 @@ async function run() {
         const ctx = image.getContext('2d')!;
         ctx.fillStyle = '#00ff00';
         ctx.fillRect(0, 0, 1, 1);
-        const loading = new Texture(image.toDataURL());
+        const loading = new Texture(image.toDataURL(), { alpha: 'opaque' });
         const blend = await rectangle(sim, 4, 0, 8, 4, -1, [255, 255, 255, 255]);
         blend.setTexture(loading, { whileLoading: 'hidden' });
         if (!blend.getMaterial().hidesWhileLoading()) throw new Error('Expected hidden fallback');
