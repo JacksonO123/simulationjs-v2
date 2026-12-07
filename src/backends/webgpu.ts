@@ -33,7 +33,7 @@ export class WebGPUBackend extends SimJsBackend {
     private canvasTextureViewTexture: GPUTexture | null = null;
     private vertexRanges = new BufferRanges();
     private indexRanges = new BufferRanges();
-    private drawCache = new Map<
+    private drawCache = new WeakMap<
         SimulationElement3d,
         {
             vertexOwner: object;
@@ -149,6 +149,8 @@ export class WebGPUBackend extends SimJsBackend {
             throw logger.error('Invalid update texture state');
         }
 
+        this.multisampleTexture?.destroy();
+        this.depthTexture?.destroy();
         this.multisampleTexture = buildMultisampleTexture(
             this.device,
             this.ctx,

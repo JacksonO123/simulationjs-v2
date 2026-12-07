@@ -170,6 +170,7 @@ test('WebGL frame draws opaque children first, uses byte offsets and resumes aft
             )
     );
     sim.stop();
+    assert.equal(clock.pending(), 0);
     await clock.step();
     assert.equal(log.args('drawElementsInstanced').length, 3);
     sim.start();

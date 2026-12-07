@@ -12,7 +12,7 @@ export class WebGLBackend extends SimJsBackend {
     private gl: WebGL2RenderingContext | null = null;
     private vertexRanges = new BufferRanges();
     private indexRanges = new BufferRanges();
-    private drawCache = new Map<
+    private drawCache = new WeakMap<
         SimulationElement3d,
         {
             vertexOwner: object;
@@ -207,8 +207,8 @@ export class WebGLBackend extends SimJsBackend {
 
     destroy() {
         if (!this.gl || !this.buffers) return;
-        this.gl.deleteBuffer(this.buffers.gpuVertexCallBuffer);
-        this.gl.deleteBuffer(this.buffers.gpuIndexBuffer);
+        this.buffers.gpuVertexCallBuffer.destroy();
+        this.buffers.gpuIndexBuffer.destroy();
     }
 
     onClearColorChange() {
