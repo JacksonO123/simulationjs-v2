@@ -109,7 +109,7 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
             const tuple = [key, loc] as const;
             // @ts-ignore
             res.attributeLocations.push(tuple);
-            bufferLength += size;
+            if (key !== 'instanceMatrix') bufferLength += size;
         }
         this.bufferLength = bufferLength;
 
