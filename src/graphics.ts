@@ -54,6 +54,7 @@ export abstract class SimulationElement3d {
     protected pos: Vector3;
     protected abstract geometry: Geometry<object>;
     protected wireframe: boolean;
+    private cachedColorRevision = -1;
     private cachedCube: CubeGeometry | null = null;
     protected vertexCache: Float32ArrayCache;
     protected rotation: Vector3;
@@ -650,7 +651,8 @@ export abstract class SimulationElement3d {
 
         this.refreshGeometry();
         const cube = this.texturedCube();
-        if (this.vertexCache.shouldUpdate() || cube !== this.cachedCube) {
+        if (this.vertexCache.shouldUpdate() || cube !== this.cachedCube || this.cachedColorRevision !== this.material.getColorRevision()) {
+            this.cachedColorRevision = this.material.getColorRevision();
             this.cachedCube = cube;
             const geometry = this.getGeometry();
             const vertices = geometry.getVertices();

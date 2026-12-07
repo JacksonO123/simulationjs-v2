@@ -303,3 +303,16 @@ test('growing instance count keeps existing transforms in the upload buffer', ()
     copies.setInstanceCount(33);
     near(copies.getInstanceBuffer().subarray(0, 16), transform);
 });
+
+test('material setters and explicit in-place edits invalidate the vertex cache', t => {
+    const { sim, gl } = scene(t);
+    const tile = new Square(vector2(), 4, 4, color(255,0,0));
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    assert.equal(tile.getVertexCallBuffer()[3], 1);
+    tile.getMaterial().setColor(color(0,255,0));
+    assert.equal(tile.getVertexCallBuffer()[3], 0);
+    tile.getColor().b = 255;
+    tile.getMaterial().touchColors();
+    assert.equal(tile.getVertexCallBuffer()[5], 1);
+});
