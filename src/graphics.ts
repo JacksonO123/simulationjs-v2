@@ -967,7 +967,7 @@ export class Polygon extends SimulationElement2d {
         const newVertices = vertices.map((vert) => vert.getPos());
         const newColors = vertices.map((vert) => vert.getColor() ?? this.material.getColor());
         const oldColors = this.material.getVertexColors();
-        const oldVertices = this.getVertices();
+        const oldVertices = this.geometry.getControlPoints();
         while (oldColors.length < oldVertices.length) oldColors.push(this.getColor().clone());
         this.material.setHasVertexColors(true);
 
