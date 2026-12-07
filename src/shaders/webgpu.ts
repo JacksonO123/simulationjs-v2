@@ -116,10 +116,10 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
         const instance = el as Instance<SimulationElement3d>;
         let instanceBuffer = instance.getInstanceGpuBuffer();
         if (!instanceBuffer) {
-            instanceBuffer = new WebGPUMemoBuffer(device, defaultInfos[0].usage, 0);
+            instanceBuffer = new WebGPUMemoBuffer(device, defaultInfos[0].usage, 64);
             instance.setInstanceGpuBuffer(instanceBuffer);
         }
-        instanceBuffer.write(instance.getInstanceBuffer());
+        instance.uploadInstanceMatrices(instanceBuffer);
     }
 };
 

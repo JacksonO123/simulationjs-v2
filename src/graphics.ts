@@ -1668,6 +1668,11 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     private matrixBuffer: Float32Array;
     private instanceGpuBuffer: MemoBuffer | null = null;
     private baseMat: Mat4;
+    private dirtyMatrixStart = Infinity;
+    private dirtyMatrixEnd = 0;
+    private uploadedMatrixBytes = 0;
+    private externallyMutableMatrices = false;
+    private uploadedMatrices = new Float32Array(0);
     private maxInstances: number;
     isInstance = true;
 
@@ -1705,6 +1710,10 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
             this.maxInstances = capacity;
         }
 
+        if (retained < numInstances) {
+            this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, retained);
+            this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, numInstances);
+        }
         this.instanceMatrix.length = retained;
         for (let i = retained; i < numInstances; i++) {
             this.instanceMatrix.push(cloneBuf(this.baseMat));
@@ -1717,6 +1726,8 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
             return;
         }
 
+        this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, instance);
+        this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, instance + 1);
         this.instanceMatrix[instance] = transformation;
         this.matrixBuffer.set(transformation, instance * this.baseMat.length);
     }
@@ -1727,12 +1738,49 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
 
     setInstanceGpuBuffer(buffer: MemoBuffer) {
         this.instanceGpuBuffer = buffer;
+        this.uploadedMatrixBytes = 0;
     }
 
     delete() {
         this.instanceGpuBuffer?.destroy();
         this.instanceGpuBuffer = null;
         super.delete();
+    }
+
+    uploadInstanceMatrices(buffer: MemoBuffer) {
+        const count = this.getInstanceCount();
+        const bytes = count * 64;
+        if (bytes > this.uploadedMatrixBytes) {
+            const generation = buffer.getGeneration();
+            buffer.ensureCapacity(bytes);
+            if (buffer.getGeneration() !== generation || this.uploadedMatrixBytes === 0) {
+                this.dirtyMatrixStart = 0;
+                this.dirtyMatrixEnd = count;
+            }
+            this.uploadedMatrixBytes = bytes;
+        }
+        if (this.externallyMutableMatrices) {
+            if (this.uploadedMatrices.length < count * 16) {
+                this.uploadedMatrices = new Float32Array(count * 16);
+                this.dirtyMatrixStart = 0;
+                this.dirtyMatrixEnd = count;
+            }
+            for (let i = 0; i < count * 16; i++) {
+                if (this.matrixBuffer[i] === this.uploadedMatrices[i]) continue;
+                const matrix = Math.floor(i / 16);
+                this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, matrix);
+                this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, matrix + 1);
+            }
+        }
+        const end = Math.min(count, this.dirtyMatrixEnd);
+        if (this.dirtyMatrixStart < end) {
+            const first = this.dirtyMatrixStart;
+            const changed = this.matrixBuffer.subarray(first * 16, end * 16);
+            buffer.write(changed, first * 64);
+            if (this.externallyMutableMatrices) this.uploadedMatrices.set(changed, first * 16);
+        }
+        this.dirtyMatrixStart = Infinity;
+        this.dirtyMatrixEnd = 0;
     }
 
     getInstanceMatrices() {
@@ -1744,6 +1792,7 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     }
 
     getInstanceBuffer() {
+        this.externallyMutableMatrices = true;
         return this.matrixBuffer;
     }
 

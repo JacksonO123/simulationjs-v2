@@ -239,7 +239,7 @@ function defaultWebGLUniformBufferWriter(
     programInfo: ProgramInfoLayoutToInfo<WebGLDefaultShaderProgramInfo>,
     gl: WebGL2RenderingContext,
     obj: SimulationElement3d,
-    buffers: WebGLMemoBuffer[]
+    _buffers: WebGLMemoBuffer[]
 ) {
     const projBuf = obj.is3d ? worldProjectionMatrix : orthogonalMatrix;
     let buffer = obj.getUniformBuffer() as WebGLMemoBuffer | null;
@@ -274,10 +274,14 @@ function defaultWebGLUniformBufferWriter(
 
     if (obj.isInstance) {
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        const instanceBuffer = (obj as Instance<SimulationElement3d>).getInstanceBuffer();
-        buffers[0].write(instanceBuffer);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0].getBuffer());
+        const instance = obj as Instance<SimulationElement3d>;
+        let buffer = instance.getInstanceGpuBuffer()?.as('webgl');
+        if (!buffer) {
+            buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, 64);
+            instance.setInstanceGpuBuffer(buffer);
+        }
+        instance.uploadInstanceMatrices(buffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer.getBuffer());
         const instanceMatrixEntry = programInfo.attributeLocations.find(([key]) => key === 'instanceMatrix');
         const mat4BaseLoc = instanceMatrixEntry ? instanceMatrixEntry[1] : -1;
         const mat4Stride = 64;
