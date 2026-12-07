@@ -153,8 +153,9 @@ const defaultBindGroupGenerator: WebGPUBindGroupGenerator = (
 export class SimJSWebGPUShader extends SimJSShader {
     protected buffers: WebGPUMemoBuffer[];
     private bindGroupLayoutDescriptors: GPUBindGroupLayoutDescriptor[];
-    private bindGroupLayouts: GPUBindGroupLayout[] | null;
-    private module: GPUShaderModule | null;
+    private layouts = new WeakMap<GPUDevice, GPUBindGroupLayout[]>();
+    private modules = new WeakMap<GPUDevice, GPUShaderModule>();
+    private deviceBuffers = new WeakMap<GPUDevice, WebGPUMemoBuffer[]>();
     private code: string;
     private fragmentMain: string;
     private vertexMain: string;
@@ -181,8 +182,7 @@ export class SimJSWebGPUShader extends SimJSShader {
         this.device = null;
         this.code = code;
         this.bindGroupLayoutDescriptors = descriptors;
-        this.bindGroupLayouts = null;
-        this.module = null;
+
         this.uniformBufferWriter = uniformBufferWriter;
         this.bindGroupGenerator = bindGroupGenerator;
         this.vertexMain = vertexMain;
@@ -211,6 +211,10 @@ export class SimJSWebGPUShader extends SimJSShader {
 
     init(device: GPUDevice) {
         this.device = device;
+        const existing = this.deviceBuffers.get(device);
+        if (existing) { this.buffers = existing; return; }
+        this.buffers = [];
+        this.deviceBuffers.set(device, this.buffers);
 
         for (let i = 0; i < this.bufferDeclarations.length; i++) {
             this.buffers.push(
@@ -235,13 +239,12 @@ export class SimJSWebGPUShader extends SimJSShader {
         const backend = sim.getBackend().as('webgpu');
         const device = backend.getDeviceOrError();
 
-        if (!this.bindGroupLayouts) {
-            this.bindGroupLayouts = this.bindGroupLayoutDescriptors.map((descriptor) =>
-                device.createBindGroupLayout(descriptor)
-            );
+        let layouts = this.layouts.get(device);
+        if (!layouts) {
+            layouts = this.bindGroupLayoutDescriptors.map(descriptor => device.createBindGroupLayout(descriptor));
+            this.layouts.set(device, layouts);
         }
-
-        return this.bindGroupLayouts;
+        return layouts;
     }
 
     getBindGroupLayoutDescriptors() {
@@ -264,14 +267,14 @@ export class SimJSWebGPUShader extends SimJSShader {
         return this.bindGroupGenerator;
     }
 
-    getModule() {
-        if (!this.device) throw logger.error(SHADER_NOT_INIT_ERROR);
-
-        if (!this.module) {
-            this.module = this.device.createShaderModule({ code: this.code });
+    getModule(device = this.device) {
+        if (!device) throw logger.error(SHADER_NOT_INIT_ERROR);
+        let module = this.modules.get(device);
+        if (!module) {
+            module = device.createShaderModule({ code: this.code });
+            this.modules.set(device, module);
         }
-
-        return this.module as GPUShaderModule;
+        return module;
     }
 
     getVertexMain() {
@@ -292,13 +295,13 @@ export class SimJSWebGPUShader extends SimJSShader {
         this.vertexBufferWriter(element, buffer, vertex, vertexIndex, offset);
     }
 
-    writeUniformBuffers(el: SimulationElement3d) {
-        if (!this.device) throw logger.error(SHADER_NOT_INIT_ERROR);
-        this.uniformBufferWriter(this.device, el, this.buffers);
+    writeUniformBuffers(el: SimulationElement3d, device = this.device) {
+        if (!device) throw logger.error(SHADER_NOT_INIT_ERROR);
+        this.uniformBufferWriter(device, el, this.deviceBuffers.get(device)!);
     }
 
     getBindGroups(sim: Simulation, device: GPUDevice, el: SimulationElement3d) {
-        return this.bindGroupGenerator(sim, device, el, this.buffers);
+        return this.bindGroupGenerator(sim, device, el, this.deviceBuffers.get(device)!);
     }
 }
 
