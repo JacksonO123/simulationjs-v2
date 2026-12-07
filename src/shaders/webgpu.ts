@@ -361,7 +361,11 @@ fn fragment_main(
   @location(1) fragColor: vec4<f32>,
   @location(2) fragPosition: vec4<f32>
 ) -> @location(0) vec4<f32> {
-  return mix(textureSample(surface, surfaceSampler, fragUV), textureSample(destination, destinationSampler, fragUV), uniforms.materialMix) * vec4(fragColor.rgb, fragColor.a * uniforms.objectAlpha);
+  var sampleColor = textureSample(surface, surfaceSampler, fragUV);
+  if (uniforms.materialMix > 0) {
+    sampleColor = mix(sampleColor, textureSample(destination, destinationSampler, fragUV), uniforms.materialMix);
+  }
+  return sampleColor * vec4(fragColor.rgb, fragColor.a * uniforms.objectAlpha);
 }
 `;
 

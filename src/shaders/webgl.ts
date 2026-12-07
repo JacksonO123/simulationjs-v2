@@ -349,7 +349,9 @@ uniform float materialMix;
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    outColor = mix(texture(surface, vFragUV), texture(destination, vFragUV), materialMix) * vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
+    vec4 sampleColor = texture(surface, vFragUV);
+    if (materialMix > 0.0) sampleColor = mix(sampleColor, texture(destination, vFragUV), materialMix);
+    outColor = sampleColor * vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
 }
 `;
 
