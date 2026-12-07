@@ -316,3 +316,12 @@ test('subdivision terminates on empty shapes and polygon recomputation is stable
     polygon.clearSubdivisions();
     assert.equal(polygon.getVertexCount(), 3);
 });
+
+test('concave L-shaped polygon keeps its full area in either winding', () => {
+    const points = [vertex(), vertex(3), vertex(3,1), vertex(1,1), vertex(1,3), vertex(0,3)];
+    for (const contour of [points, points.slice().reverse()]) {
+        const polygon = new Polygon(vector2(), contour);
+        verifyIndices(polygon, 12);
+        verifyPlanarMesh(polygon, 5);
+    }
+});

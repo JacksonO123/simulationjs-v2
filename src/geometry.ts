@@ -710,6 +710,39 @@ export class PolygonGeometry extends Geometry<EmptyParams> {
         this.computeVertices();
     }
 
+    triangulate() {
+        const points = this.vertices;
+        const cross = (a: number, b: number, c: number) =>
+            (points[b][0] - points[a][0]) * (points[c][1] - points[a][1])
+            - (points[b][1] - points[a][1]) * (points[c][0] - points[a][0]);
+        let area = 0;
+        for (let i = 0; i < points.length; i++) {
+            const a = points[i], b = points[(i + 1) % points.length];
+            area += a[0] * b[1] - a[1] * b[0];
+        }
+        const winding = Math.sign(area);
+        const remaining = points.map((_, i) => i);
+        const convex = remaining.every(i => winding * cross(
+            (i + points.length - 1) % points.length, i, (i + 1) % points.length) >= 0);
+        this.topology = convex ? 'strip' : 'list';
+        if (convex) { super.triangulate(); return; }
+        this.wireframeOrder = [...remaining, 0];
+        this.triangleOrder = [];
+        while (remaining.length > 2) {
+            const ear = remaining.findIndex((b, i) => {
+                const a = remaining[(i + remaining.length - 1) % remaining.length];
+                const c = remaining[(i + 1) % remaining.length];
+                if (cross(a,b,c) * winding <= 0) return false;
+                return !remaining.some(p => p !== a && p !== b && p !== c &&
+                    cross(a,b,p) * winding >= 0 && cross(b,c,p) * winding >= 0 && cross(c,a,p) * winding >= 0);
+            });
+            if (ear < 0) break; // Degenerate or self-intersecting contour.
+            this.triangleOrder.push(remaining[(ear + remaining.length - 1) % remaining.length],
+                remaining[ear], remaining[(ear + 1) % remaining.length]);
+            remaining.splice(ear, 1);
+        }
+    }
+
     computeVertices() {
         this.vertices = this.points;
         this.triangulate();
