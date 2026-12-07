@@ -327,3 +327,15 @@ test('reparenting detaches the previous owner and rejects ancestor cycles', () =
     b.remove(child);
     assert.equal(child.getParent(), null);
 });
+
+test('descendant transforms track direct ancestor edits and reparenting', () => {
+    const a = new EmptyElement(), b = new EmptyElement(), c = new EmptyElement();
+    a.add(b); b.add(c);
+    a.getRelativePos()[0] = 3;
+    b.getRelativePos()[0] = 4;
+    assert.equal(c.getModelMatrix()[12], 7);
+    a.getRelativePos()[0] = 5;
+    assert.equal(c.getModelMatrix()[12], 9);
+    a.add(c);
+    assert.equal(c.getModelMatrix()[12], 5);
+});
