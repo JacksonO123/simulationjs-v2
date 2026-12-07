@@ -1,3 +1,4 @@
+import { getWhiteTexture } from '../textures.js';
 import { WebGLMemoBuffer } from '../buffers/webgl.js';
 import { FLOAT_SIZE, mat4ByteLength } from '../constants.js';
 import { logger } from '../globals.js';
@@ -230,7 +231,7 @@ type WebGLDefaultShaderProgramInfo = {
     uniformLocations: [
         { worldProjectionMatrix: number },
         { modelProjectionMatrix: number },
-        { objectAlpha: number }
+        { objectAlpha: number }, { surface: number }, { destination: number }, { materialMix: number }
     ];
 };
 
@@ -260,6 +261,16 @@ function defaultWebGLUniformBufferWriter(
     gl.uniformMatrix4fv(programInfo.uniformLocations[1][1], false, modelMatrix);
 
     gl.uniform1f(programInfo.uniformLocations[2][1], obj.getObjectAlpha());
+
+    const source = obj.getMaterial().getReadyTexture() ?? getWhiteTexture(gl);
+    const target = obj.getTransitionMaterial()?.getReadyTexture() ?? getWhiteTexture(gl);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, source.getWebGLResource(gl));
+    gl.uniform1i(programInfo.uniformLocations[3][1], 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, target.getWebGLResource(gl));
+    gl.uniform1i(programInfo.uniformLocations[4][1], 1);
+    gl.uniform1f(programInfo.uniformLocations[5][1], obj.getMaterialMix());
 
     if (obj.isInstance) {
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -327,11 +338,14 @@ in vec4 vFragColor;
 in vec4 vFragPosition;
 
 uniform float objectAlpha;
+uniform sampler2D surface;
+uniform sampler2D destination;
+uniform float materialMix;
 
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    outColor = vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
+    outColor = mix(texture(surface, vFragUV), texture(destination, vFragUV), materialMix) * vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
 }
 `;
 
@@ -360,7 +374,7 @@ export const defaultWebGLShader = new SimJSWebGLShader(
         uniformLocations: [
             { worldProjectionMatrix: 64 },
             { modelProjectionMatrix: 64 },
-            { objectAlpha: 1 }
+            { objectAlpha: 1 }, { surface: 1 }, { destination: 1 }, { materialMix: 1 }
         ] as const
     })
 );
@@ -388,7 +402,7 @@ export const defaultWebGLVertexColorShader = new SimJSWebGLShader(
         uniformLocations: [
             { worldProjectionMatrix: 64 },
             { modelProjectionMatrix: 64 },
-            { objectAlpha: 1 }
+            { objectAlpha: 1 }, { surface: 1 }, { destination: 1 }, { materialMix: 1 }
         ] as const
     })
 );

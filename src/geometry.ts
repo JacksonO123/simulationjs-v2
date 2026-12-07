@@ -11,6 +11,7 @@ import {
     LerpFunc
 } from './types.js';
 import {
+    Vertex,
     Color,
     cloneBuf,
     cloneVectors,
@@ -52,6 +53,44 @@ export abstract class Geometry<T extends EmptyParams> {
         this.triangleOrder = [];
     }
 
+    private uvDirty = true;
+    private uvSources: Vertex[] = [];
+    protected uvs: Vector2[] = [];
+    setUVSources(sources: Vertex[]) {
+        this.uvSources = sources;
+        this.uvDirty = true;
+    }
+
+    prepareUVs() {
+        if (!this.uvDirty) return;
+        this.uvDirty = false;
+        const min = [Infinity, Infinity, Infinity];
+        const max = [-Infinity, -Infinity, -Infinity];
+        for (const point of this.vertices) {
+            for (let i = 0; i < 3; i++) {
+                min[i] = Math.min(min[i], point[i]);
+                max[i] = Math.max(max[i], point[i]);
+            }
+        }
+        const [axisU, axisV] = this.projectionAxes();
+        this.uvs = this.vertices.map((point, i) => {
+            const source = this.uvSources[i];
+            if (source?.hasUV()) return source.getUv();
+            return vector2(
+                (point[axisU] - min[axisU]) / (max[axisU] - min[axisU] || 1),
+                (max[axisV] - point[axisV]) / (max[axisV] - min[axisV] || 1)
+            );
+        });
+    }
+
+    protected projectionAxes(): [number, number] {
+        return [0, 1];
+    }
+
+    getUV(index: number) {
+        return this.uvs[index];
+    }
+
     getTopology() {
         return this.topology;
     }
@@ -59,6 +98,7 @@ export abstract class Geometry<T extends EmptyParams> {
     computeVertices() {}
 
     compute() {
+        this.uvDirty = true;
         this.computeVertices();
         this.updated = false;
 
@@ -219,6 +259,22 @@ export class PlaneGeometry extends Geometry<EmptyParams> {
         this.compute();
     }
 
+    protected projectionAxes(): [number, number] {
+        // Drop the dominant normal component to avoid collapsing an edge-on plane.
+        const [origin, second] = this.points;
+        if (!second) return [0, 1];
+        const edge = vec3.sub(second, origin);
+        for (const point of this.points.slice(2)) {
+            const normal = vec3.cross(edge, vec3.sub(point, origin));
+            const [x, y, z] = Array.from(normal, Math.abs);
+            if (Math.max(x, y, z) === 0) continue;
+            if (x > z && x >= y) return [2, 1];
+            if (y > z) return [0, 2];
+            break;
+        }
+        return [0, 1];
+    }
+
     updateVertices(vertices: Vector3[]) {
         this.points = vertices;
         this.compute();
@@ -233,7 +289,7 @@ export class PlaneGeometry extends Geometry<EmptyParams> {
 export class CubeGeometry extends Geometry<CubeGeometryParams> {
     protected params: CubeGeometryParams;
     protected wireframeOrder = [0, 1, 2, 3, 0, 2, 6, 5, 1, 6, 7, 4, 5, 7, 3, 4, 0, 5, 6, 3];
-    // prettier-ignore
+    // oxfmt-ignore
     protected triangleOrder = [
     0, 1, 2, 2, 3 ,0,
     6, 5, 4, 7, 6, 4,
@@ -242,6 +298,12 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
     0, 3, 4, 7, 4, 3,
     3, 6, 7, 6, 3, 2
   ];
+
+    // Each cube corner has three UVs, one for each face that meets there.
+    readonly faceCorners = [0, 1, 2, 3, 5, 4, 7, 6, 4, 5, 1, 0, 1, 5, 6, 2, 4, 0, 3, 7, 3, 2, 6, 7];
+    readonly faceIndices = Array.from({ length: 6 }, (_, face) =>
+        [0, 1, 2, 2, 3, 0].map((i) => face * 4 + i)
+    ).flat();
 
     constructor(width: number, height: number, depth: number) {
         super();
@@ -688,7 +750,7 @@ export class TraceLinesGeometry extends Geometry<TraceLinesParams> {
         return this.vertices.length;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    // oxlint-disable-next-line no-unused-vars
     getOrder(_: boolean): readonly [Vector3[], number[]] {
         return [this.vertices, this.wireframeOrder];
     }

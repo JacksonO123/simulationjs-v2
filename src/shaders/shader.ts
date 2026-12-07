@@ -69,32 +69,10 @@ export const defaultVertexBufferWriter: VertexBufferWriter = (
     buffer[offset + 4] = vertexColor.g / 255;
     buffer[offset + 5] = vertexColor.b / 255;
     buffer[offset + 6] = vertexColor.a;
-    // TODO possibly change uv for textures
-    buffer[offset + 7] = 0;
-    buffer[offset + 8] = 0;
-    buffer[offset + 9] = el.isInstanced ? 1 : 0;
+    const uv = el.getGeometry().getUV(vertexIndex);
+    buffer[offset + 7] = uv?.[0] ?? 0;
+    buffer[offset + 8] = uv?.[1] ?? 0;
+    buffer[offset + 9] = el.isInstanced || el.isInstance ? 1 : 0;
 };
 
-export const defaultVertexColorBufferWriter: VertexBufferWriter = (
-    el,
-    buffer,
-    vertex,
-    vertexIndex,
-    offset
-) => {
-    const material = el.getMaterial();
-    const colors = material.getVertexColors();
-    const vertexColor = colors[vertexIndex] ?? el.getColor();
-    // const vertexColor = color(0, 255, 255);
-    buffer[offset] = vertex[0];
-    buffer[offset + 1] = vertex[1];
-    buffer[offset + 2] = vertex[2];
-    buffer[offset + 3] = vertexColor.r / 255;
-    buffer[offset + 4] = vertexColor.g / 255;
-    buffer[offset + 5] = vertexColor.b / 255;
-    buffer[offset + 6] = vertexColor.a;
-    // TODO possibly change uv for textures
-    buffer[offset + 7] = 0;
-    buffer[offset + 8] = 0;
-    buffer[offset + 9] = el.isInstanced ? 1 : 0;
-};
+export const defaultVertexColorBufferWriter = defaultVertexBufferWriter;

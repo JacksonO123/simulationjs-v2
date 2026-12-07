@@ -183,6 +183,15 @@ function expectedImage() {
     const image = [];
     for (let y = 0; y < 32; y++) {
         for (let x = 0; x < 32; x++) {
+            if (x >= 4 && x < 8 && y < 4) {
+                image.push(128, 128, 0, 255);
+                continue;
+            }
+            if (x < 4 && y < 4) {
+                const tile = [[192,255,255,255], [0,0,0,255], [192,0,0,255], [0,0,255,255]];
+                image.push(...tile[(y >= 2 ? 2 : 0) + (x >= 2 ? 1 : 0)]);
+                continue;
+            }
             const green = x >= 12 && x < 28 && y >= 10 && y < 26;
             const red = x >= 4 && x < 20 && y >= 6 && y < 22;
             image.push(...(green ? [0, 255, 0, 255] : red ? [255, 0, 0, 255] : [0, 0, 255, 255]));

@@ -2,6 +2,7 @@
 /test
 /src
 vite.config.js
-.prettierrc
+.oxfmtrc.json
+.oxlintrc.json
 pnpm-lock.yaml
 tsconfig.json
