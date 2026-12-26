@@ -444,6 +444,10 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
         return this.params.distance;
     }
 
+    getPoints() {
+        return this.params.points;
+    }
+
     updatePoint(pointIndex: number, newPoint: SplinePoint2d) {
         if (pointIndex < 0 && pointIndex >= this.params.points.length) return;
 
@@ -488,25 +492,23 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
             let prevControl = null;
             let prevColor: Color | null = null;
 
-            if (i > 0) {
-                prevControl = cloneBuf(this.params.points[i - 1].getRawControls()[1]);
+            const point = this.params.points[i];
+            const previous = point.getStart() ? undefined : this.params.points[i - 1];
+            if (previous) {
+                prevControl = cloneBuf(previous.getRawControls()[1]);
                 vec2.negate(prevControl, prevControl);
-
-                const prevColors = this.params.points[i - 1].getColors();
-                if (prevColors.at(-1)) {
-                    prevColor = prevColors.at(-1) ?? null;
-                }
+                prevColor = previous.getEnd().getColor();
             }
 
-            const bezierPoints = this.params.points[i].getVectorArray(
-                i > 0 ? vector2FromVector3(this.params.points[i - 1].getEnd().getPos()) : null,
+            const bezierPoints = point.getVectorArray(
+                previous ? vector2FromVector3(previous.getEnd().getPos()) : null,
                 prevControl
             );
 
             const curve = new CubicBezierCurve2d(
                 bezierPoints as [Vector2, Vector2, Vector2, Vector2],
-                this.params.points[i].getDetail(),
-                this.params.points[i].getColors(prevColor)
+                point.getDetail(),
+                point.getColors(prevColor)
             );
 
             this.params.distance += curve.getLength();

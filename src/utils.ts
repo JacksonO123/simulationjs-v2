@@ -149,8 +149,8 @@ export function transitionValues(
                 const newT = f(t);
                 const deltaT = newT - prevPercent;
 
-                onFrame(deltaT, t, totalTime);
                 totalTime += deltaT;
+                onFrame(deltaT, t, totalTime);
                 prevPercent = newT;
 
                 const now = Date.now();

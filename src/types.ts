@@ -32,7 +32,7 @@ export type Mat4 = FloatArray & [
   number, number, number, number,
   number, number, number, number,
   number, number, number, number,
-]
+];
 
 export type Quat = Float32Array & [number, number, number, number];
 
