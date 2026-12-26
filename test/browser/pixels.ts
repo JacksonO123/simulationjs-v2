@@ -1,4 +1,13 @@
-import { BasicMaterial, Simulation, Square, Texture, color, vector2, vector3, type BackendType } from '../../dist/index.js';
+import {
+    BasicMaterial,
+    Simulation,
+    Square,
+    Texture,
+    color,
+    vector2,
+    vector3,
+    type BackendType
+} from '../../dist/index.js';
 
 const size = 32;
 const background = [0, 0, 255] as const;
@@ -101,10 +110,18 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
 async function run() {
     const scene = async (sim: Simulation) => {
         const tile = await rectangle(sim, 0, 0, 4, 4, -1, [192, 255, 255, 255]);
-        tile.setTexture(Texture.from(new ImageData(new Uint8ClampedArray([
-            255, 255, 255, 255, 0, 0, 0, 255,
-            255, 0, 0, 255, 255, 255, 255, 0
-        ]), 2, 2), { filter: 'nearest' }));
+        tile.setTexture(
+            Texture.from(
+                new ImageData(
+                    new Uint8ClampedArray([
+                        255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 255, 255, 255, 0
+                    ]),
+                    2,
+                    2
+                ),
+                { filter: 'nearest' }
+            )
+        );
         const image = document.createElement('canvas');
         image.width = image.height = 1;
         const ctx = image.getContext('2d')!;

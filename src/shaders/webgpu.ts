@@ -108,7 +108,13 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
     const mix = el.getMaterialMix();
     if (mix !== last.mix) {
         objectAlphaScratch[0] = mix;
-        device.queue.writeBuffer(buffer.getBuffer(), objectAlphaOffset + 4, objectAlphaScratch.buffer, 0, 4);
+        device.queue.writeBuffer(
+            buffer.getBuffer(),
+            objectAlphaOffset + 4,
+            objectAlphaScratch.buffer,
+            0,
+            4
+        );
         last.mix = mix;
     }
 
@@ -139,13 +145,24 @@ const defaultBindGroupGenerator: WebGPUBindGroupGenerator = (
     ];
 
     if (shader === defaultWebGPUShader || shader === defaultWebGPUVertexColorShader) {
-        const source = (el.getMaterial().getReadyTexture() ?? getWhiteTexture(device)).getWebGPUResource(device);
-        const target = (el.getTransitionMaterial()?.getReadyTexture() ?? getWhiteTexture(device)).getWebGPUResource(device);
-        return [device.createBindGroup({ layout: shader.getBindGroupLayouts(sim)[0], entries: [
-            ...gpuBuffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
-            { binding: 2, resource: source.view }, { binding: 3, resource: source.sampler },
-            { binding: 4, resource: target.view }, { binding: 5, resource: target.sampler }
-        ] })];
+        const source = (
+            el.getMaterial().getReadyTexture() ?? getWhiteTexture(device)
+        ).getWebGPUResource(device);
+        const target = (
+            el.getTransitionMaterial()?.getReadyTexture() ?? getWhiteTexture(device)
+        ).getWebGPUResource(device);
+        return [
+            device.createBindGroup({
+                layout: shader.getBindGroupLayouts(sim)[0],
+                entries: [
+                    ...gpuBuffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
+                    { binding: 2, resource: source.view },
+                    { binding: 3, resource: source.sampler },
+                    { binding: 4, resource: target.view },
+                    { binding: 5, resource: target.sampler }
+                ]
+            })
+        ];
     }
     return [createBindGroup(sim, device, shader, 0, gpuBuffers)];
 };

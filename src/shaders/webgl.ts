@@ -231,7 +231,10 @@ type WebGLDefaultShaderProgramInfo = {
     uniformLocations: [
         { worldProjectionMatrix: number },
         { modelProjectionMatrix: number },
-        { objectAlpha: number }, { surface: number }, { destination: number }, { materialMix: number }
+        { objectAlpha: number },
+        { surface: number },
+        { destination: number },
+        { materialMix: number }
     ];
 };
 
@@ -278,7 +281,9 @@ function defaultWebGLUniformBufferWriter(
         buffers[0].write(instanceBuffer);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0].getBuffer());
-        const instanceMatrixEntry = programInfo.attributeLocations.find(([key]) => key === 'instanceMatrix');
+        const instanceMatrixEntry = programInfo.attributeLocations.find(
+            ([key]) => key === 'instanceMatrix'
+        );
         const mat4BaseLoc = instanceMatrixEntry ? instanceMatrixEntry[1] : -1;
         const mat4Stride = 64;
         for (let i = 0; i < 4; i++) {
@@ -374,7 +379,10 @@ export const defaultWebGLShader = new SimJSWebGLShader(
         uniformLocations: [
             { worldProjectionMatrix: 64 },
             { modelProjectionMatrix: 64 },
-            { objectAlpha: 1 }, { surface: 1 }, { destination: 1 }, { materialMix: 1 }
+            { objectAlpha: 1 },
+            { surface: 1 },
+            { destination: 1 },
+            { materialMix: 1 }
         ] as const
     })
 );
@@ -402,7 +410,10 @@ export const defaultWebGLVertexColorShader = new SimJSWebGLShader(
         uniformLocations: [
             { worldProjectionMatrix: 64 },
             { modelProjectionMatrix: 64 },
-            { objectAlpha: 1 }, { surface: 1 }, { destination: 1 }, { materialMix: 1 }
+            { objectAlpha: 1 },
+            { surface: 1 },
+            { destination: 1 },
+            { materialMix: 1 }
         ] as const
     })
 );

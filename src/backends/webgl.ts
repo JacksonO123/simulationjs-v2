@@ -74,7 +74,12 @@ export class WebGLBackend extends SimJsBackend {
         gl.depthFunc(gl.LESS);
 
         gl.enable(gl.BLEND);
-        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.blendFuncSeparate(
+            gl.SRC_ALPHA,
+            gl.ONE_MINUS_SRC_ALPHA,
+            gl.SRC_ALPHA,
+            gl.ONE_MINUS_SRC_ALPHA
+        );
 
         const clearColor = this.clearColor.toObject();
         gl.clearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
@@ -150,10 +155,7 @@ export class WebGLBackend extends SimJsBackend {
                 vertexCallBuffer
             );
         }
-        shader.setupVertexAttributes(
-            this.buffers.gpuVertexCallBuffer,
-            vertexCallOffset
-        );
+        shader.setupVertexAttributes(this.buffers.gpuVertexCallBuffer, vertexCallOffset);
         shader.writeUniformBuffers(obj);
 
         const indexStale =

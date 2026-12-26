@@ -17,9 +17,5 @@
         "noUnusedParameters": true,
         "skipLibCheck": true
     },
-    "exclude": [
-        "test",
-        "dist",
-        "node_modules"
-    ]
+    "exclude": ["test", "dist", "node_modules"]
 }

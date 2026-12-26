@@ -10,5 +10,6 @@
     "trailingComma": "none",
     "singleAttributePerLine": true,
     "sortPackageJson": false,
+    "overrides": [{ "files": ["**/*.yaml", "**/*.yml"], "options": { "tabWidth": 2 } }],
     "ignorePatterns": []
 }

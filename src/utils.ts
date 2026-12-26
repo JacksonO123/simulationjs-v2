@@ -99,9 +99,13 @@ export class Vertex {
         return this.uv;
     }
 
-    hasUV() { return this.explicitUV || this.uv[0] !== 0 || this.uv[1] !== 0; }
+    hasUV() {
+        return this.explicitUV || this.uv[0] !== 0 || this.uv[1] !== 0;
+    }
 
-    setUV(uv: Vector2) { this.setUv(uv); }
+    setUV(uv: Vector2) {
+        this.setUv(uv);
+    }
 
     setUv(uv: Vector2) {
         this.explicitUV = true;
