@@ -148,7 +148,7 @@ export class Vertex {
 }
 
 /**
- * @param onFrame - called every frame until the animation is finished
+ * @param onFrame - receives the eased delta, raw time, and eased progress before this frame
  * @param adjustment - called after animation is finished (called immediately when t = 0)
  * @param t - animation time (seconds)
  * @returns {Promise<void>}
@@ -166,14 +166,12 @@ export function transitionValues(
         } else {
             let prevPercent = 0;
             let prevTime = Date.now();
-            let totalTime = 0;
 
             const step = (t: number, f: (n: number) => number) => {
                 const newT = f(t);
                 const deltaT = newT - prevPercent;
 
-                totalTime += deltaT;
-                onFrame(deltaT, t, totalTime);
+                onFrame(deltaT, t, prevPercent);
                 prevPercent = newT;
 
                 const now = Date.now();

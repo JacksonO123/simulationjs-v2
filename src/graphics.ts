@@ -1,5 +1,5 @@
 import { vec3, mat4, vec2 } from 'wgpu-matrix';
-import type { Vector2, Vector3, LerpFunc, Mat4, BackendType, Vector4 } from './types.js';
+import type { Vector2, Vector3, LerpFunc, Mat4, BackendType } from './types.js';
 import {
     Vertex,
     cloneBuf,
@@ -470,6 +470,7 @@ export abstract class SimulationElement3d {
                 materialColor.g += diff.g * p;
                 materialColor.b += diff.b * p;
                 materialColor.a += diff.a * p;
+                this.material.touchColors();
                 this.vertexCache.updated();
             },
             () => {
@@ -1560,6 +1561,21 @@ export class Spline2d extends SimulationElement2d {
         super.onAddToScene(sim, getDefaultVertexColorShaderForBackend);
     }
 
+    private coloredVertices?: Vector3[];
+    private coloredMaterial?: Material;
+    private splineColorRevision = -1;
+
+    private refreshSplineColors() {
+        this.refreshGeometry();
+        if (
+            this.coloredVertices !== this.geometry.getVertices() ||
+            this.coloredMaterial !== this.material ||
+            this.splineColorRevision !== this.material.getColorRevision()
+        ) {
+            this.setVertexColors();
+        }
+    }
+
     protected setVertexColors() {
         const numVertices = this.geometry.getVertices().length;
         const curves = this.geometry.getCurves();
@@ -1578,28 +1594,23 @@ export class Spline2d extends SimulationElement2d {
             colorArray[i] = vertexColor;
             colorArray[numVertices - i - 1] = vertexColor;
         }
+        // Splines always pack their interpolated colors, even after a basic material swap.
+        if (!this.material.hasVertexColors()) this.material.setHasVertexColors(true);
         this.material.setVertexColors(colorArray);
+        this.coloredVertices = this.geometry.getVertices();
+        this.coloredMaterial = this.material;
+        this.splineColorRevision = this.material.getColorRevision();
     }
 
     getVertexCallBuffer() {
-        this.refreshGeometry();
-        if (this.vertexCache.shouldUpdate()) {
-            this.setVertexColors();
-        }
-
+        this.refreshSplineColors();
         return super.getVertexCallBuffer();
     }
 
     isTransparent() {
-        const curves = this.geometry.getCurves();
-        for (let i = 0; i < curves.length; i++) {
-            const colors = curves[i].getColors();
-            for (let j = 0; j < colors.length; j++) {
-                if (colors[j]?.isTransparent()) return true;
-            }
-        }
-
-        return false;
+        // The renderer classifies objects before it requests the packed vertex buffer.
+        this.refreshSplineColors();
+        return super.isTransparent();
     }
 
     private estimateLength() {
@@ -1725,54 +1736,35 @@ export class Spline2d extends SimulationElement2d {
     }
 
     fillAll(color: Color, t = 0, f?: LerpFunc) {
-        const points = this.geometry.getPoints();
-        const pointColors = points.map((point) => point.getColors());
-        const colorDiffs = pointColors.map(
-            (colors) =>
-                [colors[0]?.toVec4(), colors[1]?.toVec4()].map((colorVec) => {
-                    if (colorVec === undefined) return undefined;
-
-                    colorVec[0] = color.r - colorVec[0];
-                    colorVec[1] = color.g - colorVec[1];
-                    colorVec[2] = color.b - colorVec[2];
-                    colorVec[3] = color.a - colorVec[3];
-                    return colorVec;
-                }) as [Vector4 | undefined, Vector4 | undefined]
-        );
+        const target = color.clone();
+        // A color can be shared by multiple stops or by a stop and the base fill.
+        const stops = new Set<Color>();
+        for (const point of this.geometry.getPoints()) {
+            for (const stop of point.getColors()) {
+                if (stop) stops.add(stop);
+            }
+        }
+        const base = this.material.getColor();
+        const changes = Array.from(stops)
+            .filter((stop) => stop !== base)
+            .map((stop) => ({ stop, diff: target.diff(stop) }));
 
         return Promise.all([
-            this.fill(color, t, f),
+            this.fill(target, t, f),
             internalTransitionValues(
-                (p) => {
-                    for (let i = 0; i < pointColors.length; i++) {
-                        const colors = pointColors[i];
-                        const diffs = colorDiffs[i];
-
-                        if (colors[0]) {
-                            colors[0].r += diffs[0]![0] * p;
-                            colors[0].g += diffs[0]![1] * p;
-                            colors[0].b += diffs[0]![2] * p;
-                            colors[0].a += diffs[0]![3] * p;
-                        }
-
-                        if (colors[1]) {
-                            colors[1].r += diffs[1]![0] * p;
-                            colors[1].g += diffs[1]![1] * p;
-                            colors[1].b += diffs[1]![2] * p;
-                            colors[1].a += diffs[1]![3] * p;
-                        }
+                (delta) => {
+                    for (const { stop, diff } of changes) {
+                        stop.r += diff.r * delta;
+                        stop.g += diff.g * delta;
+                        stop.b += diff.b * delta;
+                        stop.a += diff.a * delta;
                     }
-
-                    this.vertexCache.updated();
+                    this.material.touchColors();
                 },
                 () => {
-                    for (let i = 0; i < pointColors.length; i++) {
-                        const colors = pointColors[0];
-
-                        colors[0]?.setValues(color);
-                        colors[1]?.setValues(color);
-                    }
-                    this.vertexCache.updated();
+                    for (const stop of stops) stop.setValues(target);
+                    this.material.touchColors();
+                    this.refreshSplineColors();
                 },
                 t,
                 f

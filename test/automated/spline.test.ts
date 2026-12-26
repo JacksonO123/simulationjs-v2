@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { api, installClock, near } from './harness.ts';
+import { api, browser, installClock, near, webgl, webgpu } from './harness.ts';
 
 const {
     BezierCurve2d,
@@ -154,4 +154,89 @@ test('fillAll animates each spline color from its own starting value', async (t)
     for (const c of spline.getMaterial().getVertexColors()) assert.deepEqual(c, color(0));
     await spline.fillAll(color(42));
     for (const c of spline.getMaterial().getVertexColors()) assert.deepEqual(c, color(42));
+});
+
+test('fillAll finalizes every stop and animates shared colors once', async (t) => {
+    const clock = installClock(t);
+    const shared = color(100);
+    const points = [
+        splinePoint2d(vertex(12, 0, 0, shared), vector2(4), vector2(-4), 4),
+        continuousSplinePoint2d(vertex(24, 0, 0, shared), vector2(-4), 4),
+        continuousSplinePoint2d(vertex(36, 0, 0, color(200)), vector2(-4), 4)
+    ];
+    const spline = new Spline2d(vertex(), points);
+    const result = spline.fillAll(color(0), 0.1);
+    await clock.step(25);
+    await clock.step(25);
+    near([shared.r], [74]);
+    await clock.drain(25);
+    await result;
+    for (const point of points) assert.deepEqual(point.getEnd().getColor(), color(0));
+    await spline.fillAll(color(42));
+    for (const point of points) assert.deepEqual(point.getEnd().getColor(), color(42));
+    for (const c of spline.getMaterial().getVertexColors()) assert.deepEqual(c, color(42));
+});
+
+for (const backend of ['webgl', 'webgpu'] as const) {
+    test(`${backend} packs updated spline colors once per change`, async (t) => {
+        const { context, gpu } = webgpu();
+        const { canvas } = browser(t, { webgl2: webgl().gl, webgpu: context }, gpu);
+        const spline = new Spline2d(vertex(0, 0, 0, color(80)), [
+            splinePoint2d(vertex(12), vector2(4), vector2(-4), 4)
+        ]);
+        const sim = new api.Simulation(canvas, { backend });
+        await sim.getBackend().init(canvas);
+        sim.add(spline);
+        near([spline.getVertexCallBuffer()[3]], [80 / 255]);
+        const material = spline.getMaterial();
+        material.setColor(color(10, 0, 0, 0.5));
+        assert.equal(spline.isTransparent(), true);
+        const colors = material.getVertexColors();
+        near(spline.getVertexCallBuffer().subarray(3, 7), [10 / 255, 0, 0, 0.5]);
+        const version = spline.getVertexCacheVersion();
+        spline.isTransparent();
+        spline.getVertexCallBuffer();
+        assert.equal(material.getVertexColors(), colors);
+        assert.equal(spline.getVertexCacheVersion(), version);
+        material.getColor().r = 50;
+        material.touchColors();
+        near([spline.getVertexCallBuffer()[3]], [50 / 255]);
+        await spline.fillAll(color(42));
+        assert.equal(spline.isTransparent(), false);
+        near([spline.getVertexCallBuffer()[3]], [42 / 255]);
+    });
+}
+
+test('spline transparency includes fades, textures and pending materials', async (t) => {
+    const clock = installClock(t);
+    const spline = new Spline2d(vertex(), [splinePoint2d(vertex(12), vector2(4), vector2(-4), 4)]);
+    await spline.fade(0.5);
+    assert.equal(spline.isTransparent(), true);
+    await spline.fade(1);
+    const texture = new api.Texture({
+        width: 1,
+        height: 1,
+        data: new Uint8ClampedArray([255, 255, 255, 128])
+    });
+    spline.setTexture(texture);
+    assert.equal(spline.isTransparent(), true);
+    spline.setTexture(null);
+    assert.equal(spline.isTransparent(), false);
+    const target = spline.getMaterial().clone();
+    target.setTexture(texture);
+    const transition = spline.setMaterial(target, 0.1);
+    assert.equal(spline.isTransparent(), true);
+    await clock.drain(25);
+    await transition;
+    assert.equal(spline.isTransparent(), true);
+});
+
+test('a material swap preserves transparency from explicit spline stops', async () => {
+    const spline = new Spline2d(vertex(), [
+        splinePoint2d(vertex(12, 0, 0, color(255, 0, 0, 0.5)), vector2(4), vector2(-4), 4)
+    ]);
+    await spline.setMaterial(new api.BasicMaterial(color(255)));
+    assert.equal(spline.isTransparent(), true);
+    await spline.fillAll(color(255));
+    assert.equal(spline.isTransparent(), false);
 });
