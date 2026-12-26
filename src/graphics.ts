@@ -1662,19 +1662,8 @@ export class Spline2d extends SimulationElement2d {
                     for (let i = 0; i < pointColors.length; i++) {
                         const colors = pointColors[0];
 
-                        if (colors[0]) {
-                            colors[0].r = color.r;
-                            colors[0].g = color.g;
-                            colors[0].b = color.b;
-                            colors[0].a = color.a;
-                        }
-
-                        if (colors[1]) {
-                            colors[1].r = color.r;
-                            colors[1].g = color.g;
-                            colors[1].b = color.b;
-                            colors[1].a = color.a;
-                        }
+                        colors[0]?.setValues(color);
+                        colors[1]?.setValues(color);
                     }
                     this.vertexCache.updated();
                 },
