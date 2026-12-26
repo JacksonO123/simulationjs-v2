@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { api, near } from './harness.ts';
+import { api, installClock, near } from './harness.ts';
 
 const {
     BezierCurve2d,
@@ -96,4 +96,62 @@ test('empty splines expose empty geometry and zero-valued interpolation', () => 
     assert.equal(spline.getLength(), 0);
     assert.equal(spline.getVertexCount(), 0);
     near(spline.interpolate(0.5), [0, 0]);
+});
+
+test('explicit spline starts take priority over the previous endpoint and color', () => {
+    const red = color(255);
+    const blue = color(0, 0, 255);
+    const point = new api.SplinePoint2d(
+        vertex(30, 0, 0, blue),
+        vertex(42),
+        vector2(34),
+        vector2(38),
+        [vector2(4), vector2(-4)],
+        4
+    );
+    const expected = [vector2(30), vector2(34), vector2(38), vector2(42)];
+    assert.deepEqual(point.getVectorArray(vector2(12), vector2(9)), expected);
+    assert.deepEqual(point.getColors(red), [blue, null]);
+    const spline = new Spline2d(vertex(), [
+        splinePoint2d(vertex(12, 0, 0, red), vector2(4), vector2(-4), 4),
+        point
+    ]);
+    assert.deepEqual(spline.getMaterial().getVertexColors()[6], blue);
+    spline.updatePoint(1, point);
+    assert.deepEqual(point.getVectorArray(vector2(12), vector2(9)), expected);
+    const plain = new api.SplinePoint2d(vertex(30), vertex(42), null, vector2(38), [
+        vector2(),
+        vector2(-4)
+    ]);
+    assert.deepEqual(plain.getColors(red), [null, null]);
+    near(plain.getVectorArray(vector2(12), vector2(9))[1], [30, 0]);
+});
+
+test('fillAll animates each spline color from its own starting value', async (t) => {
+    const clock = installClock(t);
+    const point = new api.SplinePoint2d(
+        vertex(0, 0, 0, color(200)),
+        vertex(12, 0, 0, color(100)),
+        vector2(4),
+        vector2(8),
+        [vector2(4), vector2(-4)],
+        4
+    );
+    const spline = new Spline2d(vertex(0, 0, 0, color(80)), [
+        point,
+        continuousSplinePoint2d(vertex(24), vector2(-4), 4)
+    ]);
+    const result = spline.fillAll(color(0), 0.1, (p) => p * p);
+    await clock.step(25);
+    await clock.step(25);
+    const remaining = 1 - 0.26 ** 2;
+    near(
+        [spline.getMaterial().getColor().r, ...point.getColors().map((c) => c?.r ?? -1)],
+        [80 * remaining, 200 * remaining, 100 * remaining]
+    );
+    await clock.drain(25);
+    await result;
+    for (const c of spline.getMaterial().getVertexColors()) assert.deepEqual(c, color(0));
+    await spline.fillAll(color(42));
+    for (const c of spline.getMaterial().getVertexColors()) assert.deepEqual(c, color(42));
 });

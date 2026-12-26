@@ -1,5 +1,5 @@
 import { vec3, mat4, vec2 } from 'wgpu-matrix';
-import type { Vector2, Vector3, LerpFunc, Mat4, BackendType } from './types.js';
+import type { Vector2, Vector3, LerpFunc, Mat4, BackendType, Vector4 } from './types.js';
 import {
     Vertex,
     cloneBuf,
@@ -1397,41 +1397,18 @@ export class SplinePoint2d {
         return this.detail;
     }
 
-    getColors(prevColor?: Color | null) {
-        const colors: [Color | null, Color | null] = [null, null];
-
-        if (prevColor) {
-            colors[0] = prevColor;
-        } else if (this.start?.getColor()) {
-            colors[0] = this.start.getColor();
-        }
-
-        if (this.end.getColor()) {
-            colors[1] = this.end.getColor();
-        }
-
-        if (colors.length > 2 && colors.at(-1) === null) {
-            colors.pop();
-        }
-
-        return colors;
+    getColors(prevColor?: Color | null): [Color | null, Color | null] {
+        const startColor = this.start ? this.start.getColor() : (prevColor ?? null);
+        return [startColor, this.end.getColor()];
     }
 
     getVectorArray(prevEnd: Vector2 | null, prevControl: Vector2 | null) {
-        const firstControl = cloneBuf(this.control1 ?? prevControl ?? vector2());
+        const start = this.start ? vector2FromVector3(this.start.getPos()) : (prevEnd ?? vector2());
+        const firstControl = this.start
+            ? cloneBuf(this.control1 ?? start)
+            : vec2.add(start, this.control1 ?? prevControl ?? vector2());
 
-        if (prevEnd) {
-            vec2.add(firstControl, prevEnd, firstControl);
-        } else if (!this.start) {
-            prevEnd = vector2();
-        }
-
-        return [
-            this.start ? vector2FromVector3(this.start.getPos()) : prevEnd!,
-            firstControl,
-            this.control2,
-            vector2FromVector3(this.end.getPos())
-        ] as const;
+        return [start, firstControl, this.control2, vector2FromVector3(this.end.getPos())] as const;
     }
 
     clone() {
@@ -1639,6 +1616,73 @@ export class Spline2d extends SimulationElement2d {
         const [vec] = this.interpolateSlope(t);
         return vec;
     }
+
+    fillAll(color: Color, t = 0, f?: LerpFunc) {
+        const points = this.geometry.getPoints();
+        const pointColors = points.map((point) => point.getColors());
+        const colorDiffs = pointColors.map(
+            (colors) =>
+                [colors[0]?.toVec4(), colors[1]?.toVec4()].map((colorVec) => {
+                    if (colorVec === undefined) return undefined;
+
+                    colorVec[0] = color.r - colorVec[0];
+                    colorVec[1] = color.g - colorVec[1];
+                    colorVec[2] = color.b - colorVec[2];
+                    colorVec[3] = color.a - colorVec[3];
+                    return colorVec;
+                }) as [Vector4 | undefined, Vector4 | undefined]
+        );
+
+        return Promise.all([
+            this.fill(color, t, f),
+            internalTransitionValues(
+                (p) => {
+                    for (let i = 0; i < pointColors.length; i++) {
+                        const colors = pointColors[i];
+                        const diffs = colorDiffs[i];
+
+                        if (colors[0]) {
+                            colors[0].r += diffs[0]![0] * p;
+                            colors[0].g += diffs[0]![1] * p;
+                            colors[0].b += diffs[0]![2] * p;
+                            colors[0].a += diffs[0]![3] * p;
+                        }
+
+                        if (colors[1]) {
+                            colors[1].r += diffs[1]![0] * p;
+                            colors[1].g += diffs[1]![1] * p;
+                            colors[1].b += diffs[1]![2] * p;
+                            colors[1].a += diffs[1]![3] * p;
+                        }
+                    }
+
+                    this.vertexCache.updated();
+                },
+                () => {
+                    for (let i = 0; i < pointColors.length; i++) {
+                        const colors = pointColors[0];
+
+                        if (colors[0]) {
+                            colors[0].r = color.r;
+                            colors[0].g = color.g;
+                            colors[0].b = color.b;
+                            colors[0].a = color.a;
+                        }
+
+                        if (colors[1]) {
+                            colors[1].r = color.r;
+                            colors[1].g = color.g;
+                            colors[1].b = color.b;
+                            colors[1].a = color.a;
+                        }
+                    }
+                    this.vertexCache.updated();
+                },
+                t,
+                f
+            )
+        ]);
+    }
 }
 
 export class Instance<T extends SimulationElement3d> extends SimulationElement3d {
@@ -1784,9 +1828,6 @@ export class TraceLines2d extends SimulationElement2d {
         this.geometry.clear();
     }
 
-    // always being wireframe means that triangleOrder
-    // in in the geometry does not need to be a duplicate
-    // of wireframeOrder
     isWireframe() {
         return true;
     }
@@ -1808,9 +1849,6 @@ export class TraceLines3d extends SimulationElement3d {
         this.vertexCache.updated();
     }
 
-    // always being wireframe means that triangleOrder
-    // in in the geometry does not need to be a duplicate
-    // of wireframeOrder
     isWireframe() {
         return true;
     }
