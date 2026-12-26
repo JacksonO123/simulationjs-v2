@@ -64,27 +64,31 @@ export abstract class Geometry<T extends EmptyParams> {
     prepareUVs() {
         if (!this.uvDirty) return;
         this.uvDirty = false;
-        const min = [Infinity, Infinity, Infinity];
-        const max = [-Infinity, -Infinity, -Infinity];
-        for (const point of this.vertices) {
-            for (let i = 0; i < 3; i++) {
-                min[i] = Math.min(min[i], point[i]);
-                max[i] = Math.max(max[i], point[i]);
-            }
+        if (this.vertices.every((_, i) => this.uvSources[i]?.hasUV())) {
+            this.uvs = this.vertices.map((_, i) => this.uvSources[i].getUv());
+            return;
         }
-        const [axisU, axisV] = this.projectionAxes();
-        this.uvs = this.vertices.map((point, i) => {
+
+        const projected = this.projectForUVs();
+        let minU = Infinity,
+            minV = Infinity,
+            maxU = -Infinity,
+            maxV = -Infinity;
+        for (const [u, v] of projected) {
+            minU = Math.min(minU, u);
+            maxU = Math.max(maxU, u);
+            minV = Math.min(minV, v);
+            maxV = Math.max(maxV, v);
+        }
+        this.uvs = projected.map(([u, v], i) => {
             const source = this.uvSources[i];
             if (source?.hasUV()) return source.getUv();
-            return vector2(
-                (point[axisU] - min[axisU]) / (max[axisU] - min[axisU] || 1),
-                (max[axisV] - point[axisV]) / (max[axisV] - min[axisV] || 1)
-            );
+            return vector2((u - minU) / (maxU - minU || 1), (maxV - v) / (maxV - minV || 1));
         });
     }
 
-    protected projectionAxes(): [number, number] {
-        return [0, 1];
+    protected projectForUVs(): (Vector2 | Vector3)[] {
+        return this.vertices;
     }
 
     getUV(index: number) {
@@ -259,20 +263,26 @@ export class PlaneGeometry extends Geometry<EmptyParams> {
         this.compute();
     }
 
-    protected projectionAxes(): [number, number] {
-        // Drop the dominant normal component to avoid collapsing an edge-on plane.
-        const [origin, second] = this.points;
-        if (!second) return [0, 1];
+    protected projectForUVs() {
+        const origin = this.points[0];
+        const second = this.points.find((point) => vec3.distance(point, origin) > 0);
+        if (!second) return super.projectForUVs();
+
         const edge = vec3.sub(second, origin);
-        for (const point of this.points.slice(2)) {
-            const normal = vec3.cross(edge, vec3.sub(point, origin));
-            const [x, y, z] = Array.from(normal, Math.abs);
-            if (Math.max(x, y, z) === 0) continue;
-            if (x > z && x >= y) return [2, 1];
-            if (y > z) return [0, 2];
-            break;
+        let normal = vector3();
+        for (const point of this.points) {
+            const candidate = vec3.cross(edge, vec3.sub(point, origin));
+            if (vec3.lengthSq(candidate) > vec3.lengthSq(normal)) normal = candidate;
         }
-        return [0, 1];
+        if (vec3.lengthSq(normal) === 0) return super.projectForUVs();
+
+        const u = vec3.divScalar(edge, vec3.length(edge));
+        const perpendicular = vec3.cross(normal, u);
+        const v = vec3.divScalar(perpendicular, vec3.length(perpendicular));
+        return this.vertices.map((point) => {
+            const offset = vec3.sub(point, origin);
+            return vector2(vec3.dot(offset, u), vec3.dot(offset, v));
+        });
     }
 
     updateVertices(vertices: Vector3[]) {
