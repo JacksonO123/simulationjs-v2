@@ -354,7 +354,7 @@ export class Simulation {
 
     preInitShader(shader: SimJSShader) {
         const backendType = this.backend.getBackendType();
-        if (!shader.compatableWith(backendType)) {
+        if (!shader.compatibleWith(backendType)) {
             logger.warn('Not initializing shader, not compatible with backend');
             return;
         }
@@ -389,7 +389,7 @@ export class Simulation {
 
             const backendType = this.backend.getBackendType();
             for (let i = 0; i < this.shadersToInit.length; i++) {
-                const shaderBackendType = this.shadersToInit[i].getCompatableBackend();
+                const shaderBackendType = this.shadersToInit[i].getCompatibleBackend();
                 if (shaderBackendType === backendType) {
                     this.backend.initShader(this.shadersToInit[i]);
                 }
@@ -537,7 +537,13 @@ export class Simulation {
                 indexOffset += indexDiff;
             }
 
-            if (obj.isEmpty || obj.getMaterial().hidesWhileLoading() || obj.getTransitionMaterial()?.hidesWhileLoading()) continue;
+            if (
+                obj.isEmpty ||
+                obj.getMaterial().hidesWhileLoading() ||
+                obj.getTransitionMaterial()?.hidesWhileLoading()
+            ) {
+                continue;
+            }
 
             const vertexCallBuffer = obj.getVertexCallBuffer();
             const indices = obj.getIndexBuffer();

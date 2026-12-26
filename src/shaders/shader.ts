@@ -6,14 +6,14 @@ import { BackendType, SpecificShaderType, Vector3, VertexBufferWriter } from '..
 export abstract class SimJSShader {
     protected abstract buffers: MemoBuffer[];
     protected vertexBufferWriter: VertexBufferWriter;
-    protected compatableBackend: BackendType;
+    protected compatibleBackend: BackendType;
     protected bufferLength: number;
     protected initialized = false;
 
-    constructor(conpatableBackend: BackendType, vertexBufferWriter: VertexBufferWriter) {
+    constructor(compatibleBackend: BackendType, vertexBufferWriter: VertexBufferWriter) {
         this.bufferLength = 0;
         this.vertexBufferWriter = vertexBufferWriter;
-        this.compatableBackend = conpatableBackend;
+        this.compatibleBackend = compatibleBackend;
     }
 
     abstract writeUniformBuffers(obj: SimulationElement3d): void;
@@ -32,12 +32,12 @@ export abstract class SimJSShader {
         this.vertexBufferWriter(element, buffer, vertex, vertexIndex, offset);
     }
 
-    getCompatableBackend() {
-        return this.compatableBackend;
+    getCompatibleBackend() {
+        return this.compatibleBackend;
     }
 
-    compatableWith(backendType: BackendType) {
-        return this.compatableBackend === backendType;
+    compatibleWith(backendType: BackendType) {
+        return this.compatibleBackend === backendType;
     }
 
     // returns number of floats (4 bytes)
@@ -46,7 +46,7 @@ export abstract class SimJSShader {
     }
 
     as<T extends BackendType>(type: T): SpecificShaderType<T> {
-        if (this.compatableBackend !== type) throw logger.error('Incompatible shader cast');
+        if (this.compatibleBackend !== type) throw logger.error('Incompatible shader cast');
         return this as unknown as SpecificShaderType<T>;
     }
 }
