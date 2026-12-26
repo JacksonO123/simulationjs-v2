@@ -3,6 +3,14 @@ export type TextureOptions = {
     wrap?: 'repeat' | 'clamp';
 };
 
+export type TextureUploadData = {
+    pixels: Uint8Array<ArrayBuffer>;
+    width: number;
+    height: number;
+    filter: 'nearest' | 'linear';
+    repeat: boolean;
+};
+
 type Pixels = Pick<ImageData, 'width' | 'height' | 'data'>;
 type Source = HTMLCanvasElement | HTMLImageElement | ImageBitmap | Pixels;
 
@@ -13,15 +21,7 @@ export class Texture {
     private disposed = false;
     private transparent = false;
     private readonly promise: Promise<Texture>;
-    private readonly glResources = new Map<WebGL2RenderingContext, WebGLTexture>();
-    private readonly gpuResources = new Map<
-        GPUDevice,
-        {
-            texture: GPUTexture;
-            view: GPUTextureView;
-            sampler: GPUSampler;
-        }
-    >();
+    private readonly disposeListeners = new Set<() => void>();
     private readonly filter: 'nearest' | 'linear';
     private readonly repeat: boolean;
 
@@ -30,7 +30,6 @@ export class Texture {
         this.repeat = options.wrap === 'repeat';
         if (typeof source === 'string') {
             this.promise = this.load(source);
-            // Rendering can use the fallback without observing the load promise.
             void this.promise.catch(() => {});
         } else {
             this.snapshot(source);
@@ -87,84 +86,26 @@ export class Texture {
         return this.isReady() && this.transparent;
     }
 
-    getWebGLResource(gl: WebGL2RenderingContext) {
-        let texture = this.glResources.get(gl);
-        if (!texture) {
-            if (!this.pixels) throw new Error('Texture unavailable');
-            texture = gl.createTexture();
-            gl.bindTexture(gl.TEXTURE_2D, texture);
-            gl.texImage2D(
-                gl.TEXTURE_2D,
-                0,
-                gl.RGBA,
-                this.width,
-                this.height,
-                0,
-                gl.RGBA,
-                gl.UNSIGNED_BYTE,
-                this.pixels
-            );
-            const filter = this.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
-            const wrap = this.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-            this.glResources.set(gl, texture);
-        }
-        return texture;
+    getUploadData(): TextureUploadData {
+        if (!this.pixels) throw new Error('Texture unavailable');
+        return {
+            pixels: this.pixels,
+            width: this.width,
+            height: this.height,
+            filter: this.filter,
+            repeat: this.repeat
+        };
     }
 
-    getWebGPUResource(device: GPUDevice) {
-        let resource = this.gpuResources.get(device);
-        if (!resource) {
-            if (!this.pixels) throw new Error('Texture unavailable');
-            const size = { width: this.width, height: this.height };
-            const texture = device.createTexture({
-                size,
-                format: 'rgba8unorm',
-                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-            });
-            device.queue.writeTexture(
-                { texture },
-                this.pixels,
-                { bytesPerRow: this.width * 4 },
-                size
-            );
-            const addressMode = this.repeat ? 'repeat' : 'clamp-to-edge';
-            const sampler = device.createSampler({
-                minFilter: this.filter,
-                magFilter: this.filter,
-                addressModeU: addressMode,
-                addressModeV: addressMode
-            });
-            resource = { texture, view: texture.createView(), sampler };
-            this.gpuResources.set(device, resource);
-        }
-        return resource;
+    onDispose(listener: () => void) {
+        this.disposeListeners.add(listener);
+        return () => this.disposeListeners.delete(listener);
     }
 
     dispose() {
         this.disposed = true;
         this.pixels = null;
-        for (const [gl, texture] of this.glResources) gl.deleteTexture(texture);
-        for (const resource of this.gpuResources.values()) resource.texture.destroy();
-        this.glResources.clear();
-        this.gpuResources.clear();
+        for (const listener of this.disposeListeners) listener();
+        this.disposeListeners.clear();
     }
-}
-
-const whiteTextures = new WeakMap<GPUDevice | WebGL2RenderingContext, Texture>();
-
-export function getWhiteTexture(context: GPUDevice | WebGL2RenderingContext) {
-    let texture = whiteTextures.get(context);
-    if (!texture) {
-        texture = new Texture({
-            width: 1,
-            height: 1,
-            data: new Uint8ClampedArray([255, 255, 255, 255])
-        });
-        whiteTextures.set(context, texture);
-    }
-    return texture;
 }

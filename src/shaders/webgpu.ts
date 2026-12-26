@@ -1,4 +1,3 @@
-import { getWhiteTexture } from '../textures.js';
 import { WebGPUMemoBuffer } from '../buffers/webgpu.js';
 import { mat4ByteLength, modelProjMatOffset, objectAlphaOffset } from '../constants.js';
 import { logger } from '../globals.js';
@@ -145,12 +144,9 @@ const defaultBindGroupGenerator: WebGPUBindGroupGenerator = (
     ];
 
     if (shader === defaultWebGPUShader || shader === defaultWebGPUVertexColorShader) {
-        const source = (
-            el.getMaterial().getReadyTexture() ?? getWhiteTexture(device)
-        ).getWebGPUResource(device);
-        const target = (
-            el.getTransitionMaterial()?.getReadyTexture() ?? getWhiteTexture(device)
-        ).getWebGPUResource(device);
+        const backend = sim.getBackend().as('webgpu');
+        const source = backend.getResourceForTexture(el.getMaterial().getReadyTexture());
+        const target = backend.getResourceForTexture(el.getTransitionMaterial()?.getReadyTexture());
         return [
             device.createBindGroup({
                 layout: shader.getBindGroupLayouts(sim)[0],

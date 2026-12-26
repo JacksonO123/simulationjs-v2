@@ -1,4 +1,3 @@
-import { getWhiteTexture } from '../textures.js';
 import { WebGLMemoBuffer } from '../buffers/webgl.js';
 import { FLOAT_SIZE, mat4ByteLength } from '../constants.js';
 import { logger } from '../globals.js';
@@ -265,13 +264,7 @@ function defaultWebGLUniformBufferWriter(
 
     gl.uniform1f(programInfo.uniformLocations[2][1], obj.getObjectAlpha());
 
-    const source = obj.getMaterial().getReadyTexture() ?? getWhiteTexture(gl);
-    const target = obj.getTransitionMaterial()?.getReadyTexture() ?? getWhiteTexture(gl);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, source.getWebGLResource(gl));
     gl.uniform1i(programInfo.uniformLocations[3][1], 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, target.getWebGLResource(gl));
     gl.uniform1i(programInfo.uniformLocations[4][1], 1);
     gl.uniform1f(programInfo.uniformLocations[5][1], obj.getMaterialMix());
 

@@ -155,6 +155,7 @@ export function webgl() {
         'clearDepth',
         'compileShader',
         'deleteBuffer',
+        'deleteTexture',
         'deleteShader',
         'depthFunc',
         'enable',

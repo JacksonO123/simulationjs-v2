@@ -1,3 +1,4 @@
+import type { TextureUploadData } from '../textures.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
 import { SimJsBackend } from './backend.js';
@@ -7,7 +8,7 @@ import { WebGLMemoBuffer } from '../buffers/webgl.js';
 import { Simulation } from '../simulation.js';
 import { defaultWebGLShader, defaultWebGLVertexColorShader } from '../shaders/webgl.js';
 
-export class WebGLBackend extends SimJsBackend {
+export class WebGLBackend extends SimJsBackend<WebGLTexture> {
     private gl: WebGL2RenderingContext | null = null;
     private drawCache = new Map<
         SimulationElement3d,
@@ -156,6 +157,18 @@ export class WebGLBackend extends SimJsBackend {
             );
         }
         shader.setupVertexAttributes(this.buffers.gpuVertexCallBuffer, vertexCallOffset);
+        if (shader === defaultWebGLShader || shader === defaultWebGLVertexColorShader) {
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(
+                gl.TEXTURE_2D,
+                this.getResourceForTexture(obj.getMaterial().getReadyTexture())
+            );
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(
+                gl.TEXTURE_2D,
+                this.getResourceForTexture(obj.getTransitionMaterial()?.getReadyTexture())
+            );
+        }
         shader.writeUniformBuffers(obj);
 
         const indexStale =
@@ -195,7 +208,32 @@ export class WebGLBackend extends SimJsBackend {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     }
 
+    protected createTextureResource(data: TextureUploadData) {
+        const gl = this.getContextOrError();
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            data.width,
+            data.height,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            data.pixels
+        );
+        const filter = data.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
+        const wrap = data.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+        return { resource: texture, destroy: () => gl.deleteTexture(texture) };
+    }
+
     destroy() {
+        this.releaseTextureResources();
         if (!this.gl || !this.buffers) return;
         this.gl.deleteBuffer(this.buffers.gpuVertexCallBuffer);
         this.gl.deleteBuffer(this.buffers.gpuIndexBuffer);
