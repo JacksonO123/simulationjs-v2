@@ -63,8 +63,6 @@ export abstract class SimulationElement3d {
     protected modelMatrix: Mat4;
     protected uniformBuffer: MemoBuffer | null = null;
     protected objectAlpha = 1;
-    private nextMaterial: Material | null = null;
-    private materialMix = 0;
     indexBufferCache: { cache: Uint32Array; source: readonly number[] } | null = null;
     screenPosScratch: Vector3;
     negatedCenterOffset: Vector3;
@@ -73,6 +71,8 @@ export abstract class SimulationElement3d {
     isInstanced = false;
     is3d = true;
     isEmpty = false;
+    private nextMaterial: Material | null = null;
+    private materialMix = 0;
 
     constructor(pos: Vector3, rotation: Vector3, color = globalInfo.getDefaultColor()) {
         this.pos = pos;
@@ -191,11 +191,15 @@ export abstract class SimulationElement3d {
 
     add(el: SimulationElement3d, id?: string) {
         this.validateChild(el);
+
         if (id) el.setId(id);
         if (el.parent === this) return;
+
         el.parent?.remove(el);
         el.sim?.remove(el, true);
+
         this.children.push(el);
+
         el.parent = this;
         if (this.sim && el.sim !== this.sim) el.onAddToScene(this.sim);
     }
@@ -227,6 +231,7 @@ export abstract class SimulationElement3d {
     getChildrenInfos() {
         return this.children;
     }
+
     hasChildren() {
         return this.children.length > 0;
     }
@@ -513,45 +518,43 @@ export abstract class SimulationElement3d {
     }
 
     setMaterial(material: Material, seconds = 0, easing?: LerpFunc) {
-        if (!Number.isFinite(seconds) || seconds < 0)
+        if (!Number.isFinite(seconds) || seconds < 0) {
             throw new RangeError('Invalid animation duration');
+        }
+
         const target = material.clone();
         const start = this.material.clone();
         this.nextMaterial = target;
         this.materialMix = 0;
-        const blend = (from: Color, to: Color, p: number) =>
-            new Color(
-                from.r + (to.r - from.r) * p,
-                from.g + (to.g - from.g) * p,
-                from.b + (to.b - from.b) * p,
-                from.a + (to.a - from.a) * p
-            );
-        const sameColor = (a: Color, b: Color) =>
-            a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+
         const count = Math.max(start.getVertexColors().length, target.getVertexColors().length);
-        let changesColor = !sameColor(start.getColor(), target.getColor());
+        let changesColor = !start.getColor().equals(target.getColor());
+
+        const startVertexColors = start.getVertexColors();
+        const targetVertexColors = start.getVertexColors();
+
         for (let i = 0; !changesColor && i < count; i++) {
-            changesColor = !sameColor(
-                start.getVertexColors()[i] ?? start.getColor(),
-                target.getVertexColors()[i] ?? target.getColor()
-            );
+            const startColor = startVertexColors[i] ?? start.getColor();
+            const targetColor = targetVertexColors[i] ?? target.getColor();
+            changesColor = !startColor.equals(targetColor);
         }
+
         if (changesColor && seconds > 0) {
-            // A polygon may reuse the same Color for several vertices. Give each
-            // animated vertex independent working storage before the first frame.
             this.material.setVertexColors(
                 Array.from({ length: count }, (_, i) =>
-                    (start.getVertexColors()[i] ?? start.getColor()).clone()
+                    (startVertexColors[i] ?? start.getColor()).clone()
                 )
             );
         }
+
         return transitionValues(
-            (delta) => {
+            (p) => {
                 if (this.nextMaterial !== target) return;
-                this.materialMix += delta;
+
+                this.materialMix += p;
                 if (!changesColor) return;
-                const p = Math.max(0, Math.min(1, this.materialMix));
-                this.material.setColor(blend(start.getColor(), target.getColor(), p));
+                const mix = Math.max(0, Math.min(1, this.materialMix));
+                this.material.setColor(start.getColor().blend(target.getColor(), mix));
 
                 this.material.setHasVertexColors(count > 0);
                 const colors = this.material.getVertexColors();
@@ -559,10 +562,10 @@ export abstract class SimulationElement3d {
                     const from = start.getVertexColors()[i] ?? start.getColor();
                     const to = target.getVertexColors()[i] ?? target.getColor();
                     const result = colors[i];
-                    result.r = from.r + (to.r - from.r) * p;
-                    result.g = from.g + (to.g - from.g) * p;
-                    result.b = from.b + (to.b - from.b) * p;
-                    result.a = from.a + (to.a - from.a) * p;
+                    result.r = from.r + (to.r - from.r) * mix;
+                    result.g = from.g + (to.g - from.g) * mix;
+                    result.b = from.b + (to.b - from.b) * mix;
+                    result.a = from.a + (to.a - from.a) * mix;
                 }
                 this.vertexCache.updated();
             },
@@ -741,10 +744,13 @@ export abstract class SimulationElement3d {
         ) {
             this.cachedColorRevision = this.material.getColorRevision();
             this.cachedTextureLayout = layout;
+
             const geometry = this.getGeometry();
             const vertices = geometry.getVertices();
             const count = layout?.vertexIndices.length ?? vertices.length;
+
             if (!layout) geometry.prepareUVs();
+
             const stride = this.shader.getBufferLength();
             let vertexBuffer = this.vertexCache.getCache();
             if (vertexBuffer.length !== count * stride) {

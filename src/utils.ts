@@ -64,6 +64,19 @@ export class Color {
         this.b = color.b;
         this.a = color.a;
     }
+
+    blend(to: Color, t: number) {
+        return new Color(
+            this.r + (to.r - this.r) * t,
+            this.g + (to.g - this.g) * t,
+            this.b + (to.b - this.b) * t,
+            this.a + (to.a - this.a) * t
+        );
+    }
+
+    equals(other: Color) {
+        return this.r === other.r && this.g === other.g && this.b === other.b && this.a === other.a;
+    }
 }
 
 export class Vertex {
