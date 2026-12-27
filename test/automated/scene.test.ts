@@ -356,7 +356,9 @@ test('material setters and explicit in-place edits invalidate the vertex cache',
 });
 
 test('reparenting detaches the previous owner and rejects ancestor cycles', () => {
-    const a = new EmptyElement(), b = new EmptyElement(), child = new EmptyElement();
+    const a = new EmptyElement(),
+        b = new EmptyElement(),
+        child = new EmptyElement();
     a.add(child);
     b.add(child);
     assert.deepEqual(a.getChildren(), []);

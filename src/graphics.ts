@@ -150,7 +150,10 @@ export abstract class SimulationElement3d {
     }
 
     emptyShallow() {
-        for (const child of this.children) { child.parent = null; child.softDelete(); }
+        for (const child of this.children) {
+            child.parent = null;
+            child.softDelete();
+        }
         this.children = [];
     }
 
@@ -201,11 +204,13 @@ export abstract class SimulationElement3d {
     }
 
     removeId(id: string) {
-        const child = this.children.find(el => el.getId() === id);
+        const child = this.children.find((el) => el.getId() === id);
         if (child) this.remove(child);
     }
 
-    getChildren() { return this.children.slice(); }
+    getChildren() {
+        return this.children.slice();
+    }
 
     setChildren(elements: SimulationElement3d[]) {
         const next = [...new Set(elements)];
@@ -214,8 +219,12 @@ export abstract class SimulationElement3d {
         for (const el of next) this.add(el);
     }
 
-    getChildrenInfos() { return this.children; }
-    hasChildren() { return this.children.length > 0; }
+    getChildrenInfos() {
+        return this.children;
+    }
+    hasChildren() {
+        return this.children.length > 0;
+    }
 
     setParent(parent: SimulationElement3d | null) {
         if (parent) parent.add(this);
