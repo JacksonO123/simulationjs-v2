@@ -419,13 +419,18 @@ export class Simulation {
     }
 
     start(): Promise<void> {
-        if (this.disposed) return Promise.reject(new Error('Simulation disposed'));
+        if (this.disposed) {
+            return Promise.reject(new Error('Simulation disposed'));
+        }
+
         this.running = true;
+
         if (this.initialized) {
             this.scheduleFrame();
             return Promise.resolve();
         }
         if (this.initialization) return this.initialization;
+
         this.initialization = this.initialize()
             .catch((error) => {
                 this.stop();
@@ -435,6 +440,7 @@ export class Simulation {
             .finally(() => {
                 this.initialization = null;
             });
+
         return this.initialization;
     }
 
@@ -459,6 +465,7 @@ export class Simulation {
         }
 
         this.render(canvas, this.backend);
+
         this.initialized = true;
         this.shadersToInit.length = 0;
     }
