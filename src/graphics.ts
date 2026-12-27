@@ -1781,6 +1781,8 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     private uploadedMatrices = new Float32Array(0);
     private maxInstances: number;
     isInstance = true;
+    private ownAppearance = false;
+    private templateVersion = -1;
 
     constructor(obj: T, numInstances: number) {
         super(vector3(), vector3());
@@ -1923,23 +1925,24 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
         return this.obj.getGeometryTopology();
     }
 
-    private ownAppearance = false;
-    private templateVersion = -1;
-
     getGeometry(): Geometry<object> {
         return this.obj.getGeometry();
     }
+
     getMaterial(): Material {
         return this.ownAppearance ? this.material : this.obj.getMaterial();
     }
+
     getTransitionMaterial(): Material | null {
         return this.ownAppearance
             ? super.getTransitionMaterial()
             : this.obj.getTransitionMaterial();
     }
+
     getMaterialMix(): number {
         return this.ownAppearance ? super.getMaterialMix() : this.obj.getMaterialMix();
     }
+
     isTransparent(): boolean {
         return this.ownAppearance
             ? super.isTransparent()
