@@ -1,5 +1,4 @@
 export type TextureOptions = {
-    /** Supply known alpha usage to skip pixel readback for URL images. */
     alpha?: 'auto' | 'opaque' | 'blend';
     filter?: 'nearest' | 'linear';
     wrap?: 'repeat' | 'clamp';
@@ -33,6 +32,7 @@ export class Texture {
         this.alpha = options.alpha ?? 'auto';
         this.filter = options.filter ?? 'linear';
         this.repeat = options.wrap === 'repeat';
+
         if (typeof source === 'string') {
             this.promise = this.load(source);
             void this.promise.catch(() => {});
@@ -51,14 +51,18 @@ export class Texture {
         image.crossOrigin = 'anonymous';
         image.src = url;
         await image.decode();
+
         if (this.disposed) throw new Error('Texture disposed during load');
-        if (this.alpha === 'auto') this.snapshot(image);
-        else {
+
+        if (this.alpha === 'auto') {
+            this.snapshot(image);
+        } else {
             this.image = image;
             this.width = image.naturalWidth;
             this.height = image.naturalHeight;
             this.transparent = this.alpha === 'blend';
         }
+
         return this;
     }
 
@@ -76,9 +80,9 @@ export class Texture {
             ctx.drawImage(source, 0, 0);
             image = ctx.getImageData(0, 0, canvas.width, canvas.height);
         }
+
         this.width = image.width;
         this.height = image.height;
-        // Canvas readback already produced private storage. Copy only caller-owned pixels.
         this.pixels =
             'data' in source
                 ? new Uint8Array(image.data)
@@ -87,10 +91,12 @@ export class Texture {
                       image.data.byteOffset,
                       image.data.byteLength
                   );
+
         if (this.alpha !== 'auto') {
             this.transparent = this.alpha === 'blend';
             return;
         }
+
         for (let i = 3; i < this.pixels.length; i += 4) {
             if (this.pixels[i] < 255) {
                 this.transparent = true;
@@ -102,9 +108,11 @@ export class Texture {
     getPromise() {
         return this.promise;
     }
+
     isReady() {
         return this.pixels !== null || this.image !== null;
     }
+
     isTransparent() {
         return this.isReady() && this.transparent;
     }
