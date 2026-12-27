@@ -252,7 +252,9 @@ function defaultWebGLUniformBufferWriter(
         }
         instance.uploadInstanceMatrices(buffer);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer.getBuffer());
-        const instanceMatrixEntry = programInfo.attributeLocations.find(([key]) => key === 'instanceMatrix');
+        const instanceMatrixEntry = programInfo.attributeLocations.find(
+            ([key]) => key === 'instanceMatrix'
+        );
         const mat4BaseLoc = instanceMatrixEntry ? instanceMatrixEntry[1] : -1;
         const mat4Stride = 64;
         for (let i = 0; i < 4; i++) {
