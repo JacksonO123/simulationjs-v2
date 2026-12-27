@@ -88,7 +88,10 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
                     sim.remove(first, true);
                     return;
                 }
-                if (frame === 4) { sim.add(first); return; }
+                if (frame === 4) {
+                    sim.add(first);
+                    return;
+                }
                 sim.stop();
                 readback.drawImage(target, 0, 0);
                 const { data } = readback.getImageData(0, 0, size, size);

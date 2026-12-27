@@ -193,7 +193,8 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.gpuIndexBuffer.getBuffer());
 
         this.drawCache.set(obj, {
-            vertexOwnerId, indexOwnerId,
+            vertexOwnerId,
+            indexOwnerId,
             vertexVersion,
             vertexOffset: vertexCallOffset,
             vertexGen,

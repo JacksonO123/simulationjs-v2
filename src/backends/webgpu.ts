@@ -319,7 +319,8 @@ export class WebGPUBackend extends SimJsBackend<{
         }
 
         this.drawCache.set(obj, {
-            vertexOwnerId, indexOwnerId,
+            vertexOwnerId,
+            indexOwnerId,
             vertexVersion,
             vertexOffset: vertexCallOffset,
             vertexGen,
