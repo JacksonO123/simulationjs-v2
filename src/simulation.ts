@@ -249,7 +249,9 @@ export class Simulation {
     private transparentElements: CachedArray<SimulationElement3d>;
     private backend: SimJsBackend;
     private renderStamp: object | null = null;
-    getRenderStamp() { return this.renderStamp; }
+    getRenderStamp() {
+        return this.renderStamp;
+    }
     private camera: Camera;
     private shadersToInit: SimJSShader[];
     private scratchBuffers = {
@@ -556,36 +558,38 @@ export class Simulation {
 
             this.renderStamp = {};
             try {
-            backend.preRender(this.scene);
+                backend.preRender(this.scene);
 
-            this.transparentElements.reset();
+                this.transparentElements.reset();
 
-            const [opaqueVertexOffset, opaqueIndexOffset] = this.renderScene(
-                backend,
-                0,
-                0,
-                this.scene,
-                this.scene.length,
-                diff,
-                false
-            );
+                const [opaqueVertexOffset, opaqueIndexOffset] = this.renderScene(
+                    backend,
+                    0,
+                    0,
+                    this.scene,
+                    this.scene.length,
+                    diff,
+                    false
+                );
 
-            this.sortTransparentElements();
+                this.sortTransparentElements();
 
-            this.renderScene(
-                backend,
-                opaqueVertexOffset,
-                opaqueIndexOffset,
-                this.transparentElements.getArray(),
-                this.transparentElements.length,
-                diff,
-                true
-            );
+                this.renderScene(
+                    backend,
+                    opaqueVertexOffset,
+                    opaqueIndexOffset,
+                    this.transparentElements.getArray(),
+                    this.transparentElements.length,
+                    diff,
+                    true
+                );
 
-            this.camera.updateConsumed();
+                this.camera.updateConsumed();
 
-            backend.finishRender();
-            } finally { this.renderStamp = null; }
+                backend.finishRender();
+            } finally {
+                this.renderStamp = null;
+            }
         };
 
         this.scheduleFrame();

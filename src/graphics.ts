@@ -364,13 +364,18 @@ export abstract class SimulationElement3d {
 
     private inheritedTransform(screen: boolean, stamp: object | null): TransformCache {
         let state = this.transforms.get(screen);
-        if (!state) this.transforms.set(screen, state = new TransformCache());
+        if (!state) this.transforms.set(screen, (state = new TransformCache()));
         if (stamp && state.stamp === stamp) return state;
         const parent = this.parent?.inheritedTransform(screen, stamp);
-        const height = !parent && screen ? this.sim?.getCamera().getScreenSize()[1] ?? 0 : 0;
-        if (!state.version || state.parent !== this.parent || state.parentVersion !== (parent?.version ?? 0)
-            || !vec3.equals(state.position, this.pos) || !vec3.equals(state.rotation, this.rotation)
-            || state.screenHeight !== height) {
+        const height = !parent && screen ? (this.sim?.getCamera().getScreenSize()[1] ?? 0) : 0;
+        if (
+            !state.version ||
+            state.parent !== this.parent ||
+            state.parentVersion !== (parent?.version ?? 0) ||
+            !vec3.equals(state.position, this.pos) ||
+            !vec3.equals(state.rotation, this.rotation) ||
+            state.screenHeight !== height
+        ) {
             const matrix = state.matrix;
             if (parent) matrix.set(parent.matrix);
             else mat4.identity(matrix);
