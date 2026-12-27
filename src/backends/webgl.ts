@@ -142,7 +142,10 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         const program = shader.getShaderProgram();
         gl.useProgram(program);
 
-        this.buffers.gpuVertexCallBuffer.ensureCapacity(vertexCallBuffer.length);
+        this.buffers.gpuVertexCallBuffer.ensureCapacity(
+            vertexCallOffset + vertexCallBuffer.byteLength
+        );
+        this.buffers.gpuIndexBuffer.ensureCapacity(indexOffset + indices.byteLength);
 
         const vertexVersion = obj.getVertexCacheVersion();
         const vertexGen = this.buffers.gpuVertexCallBuffer.getGeneration();
