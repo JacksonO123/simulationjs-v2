@@ -5,15 +5,19 @@ export type TextureAssignment = { whileLoading?: 'hidden' | 'material' };
 
 export class Material {
     private colorRevision = 0;
-    /** Call after editing a returned Color or vertex-color array in place. */
+    private texture: Texture | null = null;
+    private whileLoading: 'material' | 'hidden' = 'material';
+    protected color: Color;
+    protected vertexColors: Color[];
+    protected isVertexColors: boolean;
+
     touchColors() {
         this.colorRevision++;
     }
+
     getColorRevision() {
         return this.colorRevision;
     }
-    private texture: Texture | null = null;
-    private whileLoading: 'material' | 'hidden' = 'material';
 
     setTexture(texture: Texture | null, options: TextureAssignment = {}) {
         this.texture = texture;
@@ -23,16 +27,14 @@ export class Material {
     getTexture() {
         return this.texture;
     }
+
     getReadyTexture() {
         return this.texture?.isReady() ? this.texture : null;
     }
+
     hidesWhileLoading() {
         return this.whileLoading === 'hidden' && this.texture !== null && !this.texture.isReady();
     }
-
-    protected color: Color;
-    protected vertexColors: Color[];
-    protected isVertexColors: boolean;
 
     constructor() {
         this.color = color();
