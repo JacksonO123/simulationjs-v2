@@ -59,9 +59,10 @@ export const defaultVertexBufferWriter: VertexBufferWriter = (
     offset
 ) => {
     const material = el.getMaterial();
-    const colors = material.getVertexColors();
     const geometry = el.getGeometry();
-    const vertexColor = geometry.getVertexColor(vertexIndex, colors, el.getColor());
+    const vertexColor = material.hasVertexColors()
+        ? geometry.getVertexColor(vertexIndex, material.getVertexColors(), material.getColor())
+        : material.getColor();
     buffer[offset] = vertex[0];
     buffer[offset + 1] = vertex[1];
     buffer[offset + 2] = vertex[2];

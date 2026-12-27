@@ -69,17 +69,15 @@ export class Material {
         this.vertexColors = colors;
     }
 
-    isTransparent() {
+    isTransparent(vertexCount = this.vertexColors.length) {
         if (this.texture?.isTransparent()) return true;
-        if (this.isVertexColors) {
-            for (let i = 0; i < this.vertexColors.length; i++) {
-                if (this.vertexColors[i].isTransparent()) return true;
-            }
+        if (!this.isVertexColors) return this.color.isTransparent();
 
-            return false;
+        const count = Math.min(vertexCount, this.vertexColors.length);
+        for (let i = 0; i < count; i++) {
+            if ((this.vertexColors[i] ?? this.color).isTransparent()) return true;
         }
-
-        return this.color.isTransparent();
+        return count < vertexCount && this.color.isTransparent();
     }
 
     setColor(color: Color) {

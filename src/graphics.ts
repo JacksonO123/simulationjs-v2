@@ -308,11 +308,12 @@ export abstract class SimulationElement3d {
     }
 
     isTransparent() {
-        return (
-            !!this.nextMaterial?.isTransparent() ||
-            this.objectAlpha < 1 ||
-            this.material.isTransparent()
-        );
+        if (this.objectAlpha < 1) return true;
+        if (this.material.hasVertexColors() || this.nextMaterial?.hasVertexColors()) {
+            this.refreshGeometry();
+        }
+        const count = this.getGeometry().getOriginalVertexCount();
+        return this.material.isTransparent(count) || !!this.nextMaterial?.isTransparent(count);
     }
 
     getObjectInfo() {
@@ -1945,6 +1946,7 @@ export class TraceLines3d extends SimulationElement3d {
     constructor(color?: Color, maxLen?: number) {
         super(vector3(), vector3(), color);
         this.geometry = new TraceLinesGeometry(maxLen);
+        this.material.setHasVertexColors(true);
     }
 
     addPoint(vert: Vector2 | Vector3, color?: Color) {
