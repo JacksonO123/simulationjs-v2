@@ -40,6 +40,7 @@ import {
     getDefaultVertexColorShaderForBackend
 } from './shaders/utils.js';
 import { Simulation } from './simulation.js';
+import { mat4ByteLength } from './constants.js';
 
 const SIM_ELEMENT_3D_NOT_INIT_ERROR = 'SimulationElement3d is not initialized';
 
@@ -1819,6 +1820,7 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
             this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, retained);
             this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, numInstances);
         }
+
         this.instanceMatrix.length = retained;
         for (let i = retained; i < numInstances; i++) {
             this.instanceMatrix.push(cloneBuf(this.baseMat));
@@ -1854,7 +1856,9 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
 
     uploadInstanceMatrices(buffer: MemoBuffer) {
         const count = this.getInstanceCount();
-        const bytes = count * 64;
+        const bytes = count * mat4ByteLength;
+        const numFloatsInMat = 16;
+
         if (bytes > this.uploadedMatrixBytes) {
             const generation = buffer.getGeneration();
             buffer.ensureCapacity(bytes);
@@ -1864,26 +1868,35 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
             }
             this.uploadedMatrixBytes = bytes;
         }
+
         if (this.externallyMutableMatrices) {
-            if (this.uploadedMatrices.length < count * 16) {
-                this.uploadedMatrices = new Float32Array(count * 16);
+            if (this.uploadedMatrices.length < count * numFloatsInMat) {
+                this.uploadedMatrices = new Float32Array(count * numFloatsInMat);
                 this.dirtyMatrixStart = 0;
                 this.dirtyMatrixEnd = count;
             }
-            for (let i = 0; i < count * 16; i++) {
+
+            for (let i = 0; i < count * numFloatsInMat; i++) {
                 if (this.matrixBuffer[i] === this.uploadedMatrices[i]) continue;
-                const matrix = Math.floor(i / 16);
+                const matrix = Math.floor(i / numFloatsInMat);
                 this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, matrix);
                 this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, matrix + 1);
             }
         }
+
         const end = Math.min(count, this.dirtyMatrixEnd);
         if (this.dirtyMatrixStart < end) {
             const first = this.dirtyMatrixStart;
-            const changed = this.matrixBuffer.subarray(first * 16, end * 16);
+            const changed = this.matrixBuffer.subarray(
+                first * numFloatsInMat,
+                end * numFloatsInMat
+            );
             buffer.write(changed, first * 64);
-            if (this.externallyMutableMatrices) this.uploadedMatrices.set(changed, first * 16);
+            if (this.externallyMutableMatrices) {
+                this.uploadedMatrices.set(changed, first * numFloatsInMat);
+            }
         }
+
         this.dirtyMatrixStart = Infinity;
         this.dirtyMatrixEnd = 0;
     }
