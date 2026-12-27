@@ -682,7 +682,7 @@ test('transparent 3D siblings swap draw order when the camera turns around', asy
     sim.stop();
 });
 
-test('WebGL packs a square into four ten-float vertex records', t => {
+test('WebGL packs a square into four ten-float vertex records', (t) => {
     const { gl } = webgl();
     const { canvas } = browser(t, { webgl2: gl });
     const sim = new Simulation(canvas, { backend: 'webgl' });
