@@ -342,11 +342,12 @@ export class Simulation {
     }
 
     empty() {
-        for (let i = 0; i < this.scene.length; i++) {
-            this.scene[i].empty();
+        for (const root of this.scene) {
+            root.empty();
+            root.softDelete();
         }
-
-        this.scene = [];
+        this.scene.length = 0;
+        this.transparentElements.clearCache();
     }
 
     private applyCanvasSize(width: number, height: number) {

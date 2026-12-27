@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { api, browser, installClock, near, webgl } from './harness.ts';
+import { api, browser, installClock, near, webgl, webgpu } from './harness.ts';
 import { WebGLMemoBuffer } from '../../dist/buffers/webgl.js';
 import {
     CachedArray,
@@ -144,6 +144,55 @@ test('scene attach and detach propagate to descendants and soft removal retains 
     sim.empty();
     assert.deepEqual(sim.getScene(), []);
     assert.ok(!group.hasChildren());
+});
+
+test('empty detaches all roots and descendants so they can join another scene', (t) => {
+    const { sim, Canvas } = scene(t);
+    const next = new Simulation(new Canvas() as unknown as HTMLCanvasElement);
+    const group = new EmptyElement();
+    const nested = new EmptyElement();
+    const leaf = new Cube(vector3(), 1, 1, 1);
+    const sibling = new Square(vector2(), 2, 2);
+    group.add(nested);
+    nested.add(leaf);
+    sim.add(group);
+    sim.add(sibling);
+    const roots = sim.getScene();
+
+    sim.empty();
+    for (const obj of [group, nested, leaf, sibling]) {
+        assert.equal(obj.getParentSim(), null);
+        assert.equal(obj.getParent(), null);
+        assert.equal(obj.hasChildren(), false);
+    }
+    assert.equal(roots.length, 0);
+    next.add(group);
+    group.add(leaf);
+    assert.equal(group.getParentSim(), next);
+    assert.equal(leaf.getParentSim(), next);
+    assert.deepEqual(sim.getScene(), []);
+});
+
+test('moving a subtree between backends repacks vertices for the new shader', (t) => {
+    const { sim, gl } = scene(t);
+    const root = new EmptyElement();
+    const tile = new Square(vector2(), 4, 4);
+    root.add(tile);
+    sim.add(root);
+    api.defaultWebGLShader.init(gl);
+    tile.getVertexCallBuffer();
+    const version = tile.getVertexCacheVersion();
+
+    const { context, gpu } = webgpu();
+    const { canvas } = browser(t, { webgpu: context }, gpu);
+    const next = new Simulation(canvas, { backend: 'webgpu' });
+    next.add(root);
+    assert.equal(sim.getScene().length, 0);
+    assert.equal(tile.getParentSim(), next);
+    assert.equal(tile.getShader(), api.defaultWebGPUShader);
+    const packed = tile.getVertexCallBuffer();
+    assert.ok(tile.getVertexCacheVersion() > version);
+    assert.equal(packed.length, tile.getVertexCount() * api.defaultWebGPUShader.getBufferLength());
 });
 
 test('model matrices apply parent rotation, center offsets and the screen origin', async (t) => {

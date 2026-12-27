@@ -94,7 +94,7 @@ export abstract class SimulationElement3d {
     ) {
         this.sim = sim;
         const backend = sim.getBackend().getBackendType();
-        this.shader = backendSpecificShaderFetchFn(backend);
+        this.assignShader(backendSpecificShaderFetchFn(backend));
 
         for (let i = 0; i < this.children.length; i++) {
             if (this.children[i].getParentSim() !== sim) {
@@ -297,7 +297,13 @@ export abstract class SimulationElement3d {
             this.sim.scheduleShaderInit(shader);
         }
 
+        this.assignShader(shader);
+    }
+
+    private assignShader(shader: SimJSShader) {
+        if (this.shader === shader) return;
         this.shader = shader;
+        this.vertexCache.updated();
     }
 
     resetCenterOffset() {
