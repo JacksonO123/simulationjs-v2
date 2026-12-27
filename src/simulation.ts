@@ -249,9 +249,6 @@ export class Simulation {
     private transparentElements: CachedArray<SimulationElement3d>;
     private backend: SimJsBackend;
     private renderStamp: object | null = null;
-    getRenderStamp() {
-        return this.renderStamp;
-    }
     private camera: Camera;
     private shadersToInit: SimJSShader[];
     private scratchBuffers = {
@@ -690,5 +687,9 @@ export class Simulation {
 
             this.setCanvasSize(width, height);
         }
+    }
+
+    getRenderStamp() {
+        return this.renderStamp;
     }
 }
