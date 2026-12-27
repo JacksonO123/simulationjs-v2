@@ -369,13 +369,16 @@ export class WebGPUBackend extends SimJsBackend<{
 }
 
 export class PipelineCache {
-    private devices = new WeakMap<GPUDevice, WeakMap<SimJSWebGPUShader, Map<string, GPURenderPipeline>>>();
+    private devices = new WeakMap<
+        GPUDevice,
+        WeakMap<SimJSWebGPUShader, Map<string, GPURenderPipeline>>
+    >();
 
     getPipeline(sim: Simulation, device: GPUDevice, info: string, shader: SimJSWebGPUShader) {
         let shaders = this.devices.get(device);
-        if (!shaders) this.devices.set(device, shaders = new WeakMap());
+        if (!shaders) this.devices.set(device, (shaders = new WeakMap()));
         let pipelines = shaders.get(shader);
-        if (!pipelines) shaders.set(shader, pipelines = new Map());
+        if (!pipelines) shaders.set(shader, (pipelines = new Map()));
         const res = pipelines.get(info);
         if (res) return res;
 

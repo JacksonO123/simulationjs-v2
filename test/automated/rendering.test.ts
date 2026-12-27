@@ -515,7 +515,8 @@ test('backends cache and independently release resources for a shared texture', 
     b.destroy();
 });
 test('one shader compiles separate modules for distinct WebGPU devices', () => {
-    const a = webgpu(), b = webgpu();
+    const a = webgpu(),
+        b = webgpu();
     const shader = api.defaultWebGPUShader;
     shader.init(a.device);
     shader.init(b.device);

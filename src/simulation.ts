@@ -72,7 +72,6 @@ class FrameRateView {
     }
 }
 
-
 export const worldProjectionMatrix = matrix4();
 export const orthogonalMatrix = matrix4();
 

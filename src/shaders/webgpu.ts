@@ -225,7 +225,10 @@ export class SimJSWebGPUShader extends SimJSShader {
     init(device: GPUDevice) {
         this.device = device;
         const existing = this.deviceBuffers.get(device);
-        if (existing) { this.buffers = existing; return; }
+        if (existing) {
+            this.buffers = existing;
+            return;
+        }
         this.buffers = [];
         this.deviceBuffers.set(device, this.buffers);
 
@@ -254,7 +257,9 @@ export class SimJSWebGPUShader extends SimJSShader {
 
         let layouts = this.layouts.get(device);
         if (!layouts) {
-            layouts = this.bindGroupLayoutDescriptors.map(descriptor => device.createBindGroupLayout(descriptor));
+            layouts = this.bindGroupLayoutDescriptors.map((descriptor) =>
+                device.createBindGroupLayout(descriptor)
+            );
             this.layouts.set(device, layouts);
         }
         return layouts;
