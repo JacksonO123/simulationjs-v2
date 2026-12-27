@@ -13,6 +13,7 @@ import {
 import {
     Vertex,
     Color,
+    interpolateColors,
     cloneBuf,
     cloneVectors,
     matrix4,
@@ -34,6 +35,9 @@ export type EmptyParams = object;
 
 export abstract class Geometry<T extends EmptyParams> {
     private subdivision = 0;
+    private originalVertexCount = 0;
+    // stores fractional indices for how far between two original vertices new vertex is
+    private edgePositions: number[] | null = null;
     private subdivisionVertexLimit: number | null = null;
     // null if not animating, assumed to be at least the length of vertices
     private fromVertices: Vector3[] | null = null;
@@ -44,6 +48,9 @@ export abstract class Geometry<T extends EmptyParams> {
     protected abstract params: T;
     protected vertices: Vector3[];
     protected topology: 'list' | 'strip';
+    private uvDirty = true;
+    private uvSources: Vertex[] = [];
+    protected uvs: Vector2[] = [];
 
     constructor(geometryType: 'list' | 'strip' = 'list') {
         this.vertices = [];
@@ -53,9 +60,6 @@ export abstract class Geometry<T extends EmptyParams> {
         this.triangleOrder = [];
     }
 
-    private uvDirty = true;
-    private uvSources: Vertex[] = [];
-    protected uvs: Vector2[] = [];
     setUVSources(sources: Vertex[]) {
         this.uvSources = sources;
         this.uvDirty = true;
@@ -95,6 +99,17 @@ export abstract class Geometry<T extends EmptyParams> {
         return this.uvs[index];
     }
 
+    getVertexColor(index: number, colors: Color[], fallback: Color) {
+        const position = this.edgePositions?.[index] ?? index;
+        const start = Math.floor(position);
+        const from = colors[start] ?? fallback;
+
+        if (start === position || colors.length !== 0) return from;
+
+        const to = colors[(start + 1) % this.originalVertexCount] ?? fallback;
+        return interpolateColors([from, to], position - start);
+    }
+
     getTopology() {
         return this.topology;
     }
@@ -106,7 +121,11 @@ export abstract class Geometry<T extends EmptyParams> {
         this.computeVertices();
         this.updated = false;
 
-        // handle subdivisions
+        const wasSubdivided = this.edgePositions !== null;
+        this.originalVertexCount = this.vertices.length;
+        this.edgePositions = null;
+        const explicitUVs = this.subdivision > 0 && this.uvSources.some((source) => source.hasUV());
+        if (explicitUVs) this.prepareUVs();
 
         for (let level = 0; level < this.subdivision; level++) {
             const points = this.vertices;
@@ -114,15 +133,39 @@ export abstract class Geometry<T extends EmptyParams> {
                 points.length,
                 (this.subdivisionVertexLimit ?? Infinity) - points.length
             );
+
             if (points.length < 2 || additions <= 0) break;
+
             const refined: Vector3[] = [];
+            const positions: number[] = [];
+            const uvs: Vector2[] = [];
+
             for (let i = 0; i < points.length; i++) {
+                const start = this.edgePositions?.[i] ?? i;
+
                 refined.push(points[i]);
+                positions.push(start);
+
+                if (explicitUVs) uvs.push(this.uvs[i]);
+
                 if (i < additions) {
-                    refined.push(vec3.lerp(points[i], points[(i + 1) % points.length], 0.5));
+                    const next = (i + 1) % points.length;
+                    const end =
+                        next === 0
+                            ? this.originalVertexCount
+                            : (this.edgePositions?.[next] ?? next);
+
+                    refined.push(vec3.lerp(points[i], points[next], 0.5));
+                    positions.push((start + end) / 2);
+
+                    if (explicitUVs) uvs.push(vec2.lerp(this.uvs[i], this.uvs[next], 0.5));
                 }
             }
+
             this.vertices = refined;
+            this.edgePositions = positions;
+
+            if (explicitUVs) this.uvs = uvs;
         }
 
         // handle animation
@@ -156,7 +199,7 @@ export abstract class Geometry<T extends EmptyParams> {
             this.vertices = initialFrom;
         }
 
-        if (this.fromVertices || this.subdivision > 0) this.triangulate();
+        if (this.fromVertices || this.subdivision > 0 || wasSubdivided) this.triangulate();
     }
 
     triangulate() {
@@ -171,16 +214,16 @@ export abstract class Geometry<T extends EmptyParams> {
     }
 
     setSubdivisions(num: number, vertexLimit?: number) {
-        if (
-            !Number.isFinite(num) &&
-            !(num === Infinity && Number.isSafeInteger(vertexLimit) && vertexLimit! > 0)
-        ) {
+        if (num === Infinity && vertexLimit === undefined) {
             throw new RangeError('Unbounded subdivision');
         }
-        if (num >= 0) {
-            this.subdivision = num;
-            if (vertexLimit) this.subdivisionVertexLimit = vertexLimit;
+
+        if (num !== Infinity && (!Number.isSafeInteger(num) || num < 0)) {
+            throw new RangeError('Invalid subdivision count');
         }
+
+        if (vertexLimit !== undefined) this.setSubdivisionVertexLimit(vertexLimit);
+        this.subdivision = num;
     }
 
     clearSubdivisions() {
@@ -189,10 +232,14 @@ export abstract class Geometry<T extends EmptyParams> {
     }
 
     setSubdivisionVertexLimit(limit: number) {
+        if (!Number.isSafeInteger(limit) || limit <= 0) {
+            throw new RangeError('Invalid subdivision vertex limit');
+        }
         this.subdivisionVertexLimit = limit;
     }
 
     clearSubdivisionVertexLimit() {
+        if (this.subdivision === Infinity) this.subdivision = 0;
         this.subdivisionVertexLimit = null;
     }
 
