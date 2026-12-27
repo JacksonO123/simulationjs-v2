@@ -785,6 +785,7 @@ export class Line3dGeometry extends Geometry<LineGeometryParams> {
 export class PolygonGeometry extends Geometry<EmptyParams> {
     protected params = {};
     private points: Vector3[];
+
     getControlPoints() {
         return this.points;
     }
