@@ -1,7 +1,7 @@
 import { MemoBuffer } from '../buffers/buffer.js';
 import { logger } from '../globals.js';
 import { SimulationElement3d } from '../graphics.js';
-import { BackendType, SpecificShaderType, Vector3, VertexBufferWriter } from '../types.js';
+import { BackendType, SpecificShaderType, Vector2, Vector3, VertexBufferWriter } from '../types.js';
 
 export abstract class SimJSShader {
     protected abstract buffers: MemoBuffer[];
@@ -27,9 +27,10 @@ export abstract class SimJSShader {
         buffer: Float32Array,
         vertex: Vector3,
         vertexIndex: number,
-        offset: number
+        offset: number,
+        uv?: Vector2
     ) {
-        this.vertexBufferWriter(element, buffer, vertex, vertexIndex, offset);
+        this.vertexBufferWriter(element, buffer, vertex, vertexIndex, offset, uv);
     }
 
     getCompatibleBackend() {
@@ -56,7 +57,8 @@ export const defaultVertexBufferWriter: VertexBufferWriter = (
     buffer,
     vertex,
     vertexIndex,
-    offset
+    offset,
+    packedUV
 ) => {
     const material = el.getMaterial();
     const geometry = el.getGeometry();
@@ -70,7 +72,7 @@ export const defaultVertexBufferWriter: VertexBufferWriter = (
     buffer[offset + 4] = vertexColor.g / 255;
     buffer[offset + 5] = vertexColor.b / 255;
     buffer[offset + 6] = vertexColor.a;
-    const uv = geometry.getUV(vertexIndex);
+    const uv = packedUV ?? geometry.getUV(vertexIndex);
     buffer[offset + 7] = uv?.[0] ?? 0;
     buffer[offset + 8] = uv?.[1] ?? 0;
     buffer[offset + 9] = el.isInstanced || el.isInstance ? 1 : 0;

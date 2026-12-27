@@ -134,7 +134,23 @@ function polygonWinding(vertices: Vector3[]) {
 
 export function earClipTriangulate(vertices: Vector3[], quitOnConvex = false): number[] | null {
     const winding = polygonWinding(vertices);
-    const remaining = createIndexArray(vertices.length);
+    const remaining: number[] = [];
+
+    for (let i = 0; i < vertices.length; i++) {
+        const point = vertices[i];
+        const previous = vertices[i - 1];
+        if (previous && point[0] === previous[0] && point[1] === previous[1]) continue;
+        remaining.push(i);
+    }
+
+    if (remaining.length > 1) {
+        const first = vertices[0];
+        const last = vertices[remaining[remaining.length - 1]];
+        if (first[0] === last[0] && first[1] === last[1]) remaining.pop();
+    }
+
+    if (remaining.length < 3 || winding === 0) return [];
+
     const triangles: number[] = [];
 
     function sideOfEdge(start: number, end: number, point: number) {
@@ -184,7 +200,7 @@ export function earClipTriangulate(vertices: Vector3[], quitOnConvex = false): n
             break;
         }
 
-        if (remaining.length === count) break;
+        if (remaining.length === count) return [];
     }
 
     return triangles;
@@ -279,12 +295,16 @@ export function getVertexAndIndexSize(scene: SimulationElement3d[]) {
     let vertexSize = 0;
     let indexSize = 0;
 
-    for (let i = 0; i < scene.length; i++) {
-        const obj = scene[i];
-        vertexSize += obj.getTreeVertexCount() * obj.getShaderOrError().getBufferLength();
-        indexSize += obj.getIndexCount();
+    function measure(objects: SimulationElement3d[]) {
+        for (const obj of objects) {
+            if (obj.hasChildren()) measure(obj.getChildrenInfos());
+            if (!obj.isDrawable()) continue;
+            vertexSize += obj.getPackedVertexCount() * obj.getShaderOrError().getBufferLength();
+            indexSize += obj.getIndexBuffer().length;
+        }
     }
 
+    measure(scene);
     return [vertexSize, indexSize] as const;
 }
 

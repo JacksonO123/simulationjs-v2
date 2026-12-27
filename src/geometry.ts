@@ -32,6 +32,12 @@ import {
     triangulateWireFrameOrder
 } from './internalUtils.js';
 
+export type TextureLayout = {
+    readonly vertexIndices: readonly number[];
+    readonly uvs: readonly Vector2[];
+    readonly triangleIndices: readonly number[];
+};
+
 export type EmptyParams = object;
 
 export abstract class Geometry<T extends EmptyParams> {
@@ -95,6 +101,10 @@ export abstract class Geometry<T extends EmptyParams> {
 
     protected projectForUVs(): (Vector2 | Vector3)[] {
         return this.vertices;
+    }
+
+    getTextureLayout(): TextureLayout | null {
+        return null;
     }
 
     getUV(index: number) {
@@ -366,11 +376,18 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
     3, 6, 7, 6, 3, 2
   ];
 
-    // Each cube corner has three UVs, one for each face that meets there.
-    readonly faceCorners = [0, 1, 2, 3, 5, 4, 7, 6, 4, 5, 1, 0, 1, 5, 6, 2, 4, 0, 3, 7, 3, 2, 6, 7];
-    readonly faceIndices = Array.from({ length: 6 }, (_, face) =>
-        [0, 1, 2, 2, 3, 0].map((i) => face * 4 + i)
-    ).flat();
+    private static readonly faceUVs = [vector2(0, 1), vector2(1, 1), vector2(1, 0), vector2(0, 0)];
+    private static readonly textureLayout: TextureLayout = {
+        vertexIndices: [0, 1, 2, 3, 5, 4, 7, 6, 4, 5, 1, 0, 1, 5, 6, 2, 4, 0, 3, 7, 3, 2, 6, 7],
+        uvs: Array.from({ length: 6 }, () => CubeGeometry.faceUVs).flat(),
+        triangleIndices: Array.from({ length: 6 }, (_, face) =>
+            [0, 1, 2, 2, 3, 0].map((i) => face * CubeGeometry.faceUVs.length + i)
+        ).flat()
+    };
+
+    getTextureLayout() {
+        return this.vertices.length === 8 ? CubeGeometry.textureLayout : null;
+    }
 
     constructor(width: number, height: number, depth: number) {
         super();
@@ -811,7 +828,8 @@ export class PolygonGeometry extends Geometry<EmptyParams> {
         }
 
         this.topology = 'list';
-        this.wireframeOrder = [...createIndexArray(this.vertices.length), 0];
+        this.wireframeOrder = createIndexArray(this.vertices.length);
+        if (this.vertices.length > 0) this.wireframeOrder.push(0);
         this.triangleOrder = triangles;
     }
 

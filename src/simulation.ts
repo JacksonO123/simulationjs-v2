@@ -586,13 +586,7 @@ export class Simulation {
                 indexOffset += indexDiff;
             }
 
-            if (
-                obj.isEmpty ||
-                obj.getMaterial().hidesWhileLoading() ||
-                obj.getTransitionMaterial()?.hidesWhileLoading()
-            ) {
-                continue;
-            }
+            if (!obj.isDrawable()) continue;
 
             if (!transparent && obj.isTransparent()) {
                 this.transparentElements.add(obj);

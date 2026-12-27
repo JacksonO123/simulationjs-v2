@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Cube as CubeElement, SimulationElement3d } from '../../dist/index.js';
 import { api, browser, installClock, near, webgpu } from './harness.ts';
+import { getVertexAndIndexSize } from '../../dist/internalUtils.js';
 import { TraceLinesGeometry } from '../../dist/geometry.js';
 
 const {
@@ -399,4 +400,138 @@ test('concave L-shaped polygon keeps its full area in either winding', () => {
         verifyIndices(polygon, 12);
         verifyPlanarMesh(polygon, 5);
     }
+});
+
+test('repeated corners preserve the concave fill and original vertex indices', () => {
+    const points = [vertex(), vertex(3), vertex(3, 1), vertex(1, 1), vertex(1, 3), vertex(0, 3)];
+    for (const contour of [points, points.slice().reverse()]) {
+        const [first, second, ...rest] = contour;
+        const polygon = new Polygon(vector2(), [
+            first,
+            second,
+            second.clone(),
+            ...rest,
+            first.clone(),
+            first.clone()
+        ]);
+        verifyIndices(polygon, 12);
+        verifyPlanarMesh(polygon, 5);
+        assert.deepEqual(new Set(polygon.getIndexBuffer()), new Set([0, 1, 3, 4, 5, 6]));
+        assert.equal(polygon.getVertexCount(), 9);
+        assert.equal(polygon.getPackedVertexCount(), 9);
+    }
+});
+
+test('an unclippable contour never returns a partial fill', () => {
+    const polygon = new Polygon(vector2(), [
+        vertex(),
+        vertex(3),
+        vertex(3, 1),
+        vertex(1, 1),
+        vertex(1, 3),
+        vertex(0, 3),
+        vertex(1, 1)
+    ]);
+    verifyIndices(polygon, 0);
+    assert.equal(polygon.getTreeVertexCount(), polygon.getVertexCount());
+});
+
+test('WebGPU reserves space for repeated vertices omitted from the fill', async (t) => {
+    const { context, gpu, log } = webgpu();
+    const { canvas } = browser(t, { webgpu: context }, gpu);
+    const sim = new api.Simulation(canvas, { backend: 'webgpu' });
+    const polygon = new Polygon(vector2(), [
+        vertex(),
+        vertex(3),
+        vertex(3, 1),
+        vertex(1, 1),
+        vertex(1, 3),
+        vertex(0, 3),
+        ...Array.from({ length: 24 }, () => vertex())
+    ]);
+    sim.add(polygon);
+    const backend = sim.getBackend();
+    await backend.init(canvas);
+    backend.renderStart(canvas);
+    backend.preRender(sim.getScene());
+    backend.draw(polygon, 0, polygon.getVertexCallBuffer(), 0, polygon.getIndexBuffer());
+    backend.finishRender();
+    assert.deepEqual(log.args('drawIndexed'), [[12, 1]]);
+});
+
+test('packed counts follow cube texture changes and independent instance materials', (t) => {
+    const { context, gpu } = webgpu();
+    const { canvas } = browser(t, { webgpu: context }, gpu);
+    const sim = new api.Simulation(canvas, { backend: 'webgpu' });
+    const cube = new Cube(vector3(), 1, 1, 1);
+    const batch = new api.Instance(cube, 5);
+    const root = new EmptyElement();
+    root.add(batch);
+    sim.add(root);
+    const texture = api.Texture.from({ width: 1, height: 1, data: new Uint8ClampedArray(4) });
+    t.mock.method(root, 'getShaderOrError', () => {
+        throw new Error('Empty groups have no packed vertices');
+    });
+    function check(expected: number) {
+        assert.deepEqual(getVertexAndIndexSize(sim.getScene()), [
+            batch.getVertexCallBuffer().length,
+            batch.getIndexBuffer().length
+        ]);
+        assert.equal(batch.getPackedVertexCount(), expected);
+        assert.equal(root.getTreeVertexCount(), expected);
+        assert.equal(
+            batch.getVertexCallBuffer().length,
+            expected * batch.getShaderOrError().getBufferLength()
+        );
+    }
+    check(8);
+    cube.setTexture(texture);
+    check(24);
+    batch.setTexture(null);
+    check(8);
+    batch.setTexture(texture);
+    cube.setTexture(null);
+    check(24);
+    batch.setWireframe(true);
+    check(8);
+});
+
+test('each textured cube face uses the full texture and preserves its corner colors', (t) => {
+    const { context, gpu } = webgpu();
+    const { canvas } = browser(t, { webgpu: context }, gpu);
+    const sim = new api.Simulation(canvas, { backend: 'webgpu' });
+    const cube = new Cube(vector3(), 1, 1, 1);
+    sim.add(cube);
+    const corners = cube.getGeometry().getVertices();
+    cube.getMaterial().setHasVertexColors(true);
+    cube.getMaterial().setVertexColors(corners.map((_, i) => color(i * 30, 0, 0)));
+    cube.setTexture(api.Texture.from({ width: 1, height: 1, data: new Uint8ClampedArray(4) }));
+    const buffer = cube.getVertexCallBuffer();
+    const stride = cube.getShaderOrError().getBufferLength();
+    const indices = cube.getIndexBuffer();
+    const uses = corners.map(() => 0);
+    const faceUVs = [
+        [0, 1],
+        [1, 1],
+        [1, 0],
+        [0, 0]
+    ];
+    for (let face = 0; face < 6; face++) {
+        const start = face * faceUVs.length;
+        assert.deepEqual(
+            Array.from(indices.slice(face * 6, face * 6 + 6)),
+            [0, 1, 2, 2, 3, 0].map((i) => start + i)
+        );
+        for (const [i, uv] of faceUVs.entries()) {
+            const offset = (start + i) * stride;
+            const corner = corners.findIndex((pos) =>
+                pos.every((value, axis) => value === buffer[offset + axis])
+            );
+            assert.ok(corner >= 0);
+            uses[corner]++;
+            assert.equal(buffer[offset + 3], Math.fround((corner * 30) / 255));
+            assert.deepEqual(Array.from(buffer.slice(offset + 7, offset + 9)), uv);
+        }
+    }
+    assert.deepEqual(uses, Array(8).fill(3));
 });

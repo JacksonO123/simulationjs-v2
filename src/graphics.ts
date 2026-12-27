@@ -17,6 +17,7 @@ import {
     BlankGeometry,
     CircleGeometry,
     CubeGeometry,
+    type TextureLayout,
     Geometry,
     Line2dGeometry,
     Line3dGeometry,
@@ -55,13 +56,15 @@ export abstract class SimulationElement3d {
     protected abstract geometry: Geometry<object>;
     protected wireframe: boolean;
     private cachedColorRevision = -1;
-    private cachedCube: CubeGeometry | null = null;
+    private cachedTextureLayout: TextureLayout | null = null;
     protected vertexCache: Float32ArrayCache;
     protected rotation: Vector3;
     protected modelMatrix: Mat4;
     protected uniformBuffer: MemoBuffer | null = null;
     protected objectAlpha = 1;
-    indexBufferCache: { cache: Uint32Array; source: number[] } | null = null;
+    private nextMaterial: Material | null = null;
+    private materialMix = 0;
+    indexBufferCache: { cache: Uint32Array; source: readonly number[] } | null = null;
     screenPosScratch: Vector3;
     negatedCenterOffset: Vector3;
     negatedCenterOffsetValid = false;
@@ -492,12 +495,10 @@ export abstract class SimulationElement3d {
         );
     }
 
-    private nextMaterial: Material | null = null;
-    private materialMix = 0;
-
     getTransitionMaterial() {
         return this.nextMaterial;
     }
+
     getMaterialMix() {
         return Math.max(0, Math.min(1, this.materialMix));
     }
@@ -656,10 +657,23 @@ export abstract class SimulationElement3d {
         return this.getVertices().length;
     }
 
-    getTreeVertexCount() {
-        this.refreshGeometry();
+    isDrawable() {
+        return (
+            !this.isEmpty &&
+            !this.getMaterial().hidesWhileLoading() &&
+            !this.getTransitionMaterial()?.hidesWhileLoading()
+        );
+    }
 
-        let vertexCount = this.geometry.getIndexes(this.isWireframe()).length;
+    getPackedVertexCount(): number {
+        this.refreshGeometry();
+        return (
+            this.getTextureLayout()?.vertexIndices.length ?? this.getGeometry().getVertices().length
+        );
+    }
+
+    getTreeVertexCount() {
+        let vertexCount = this.getPackedVertexCount();
         for (let i = 0; i < this.children.length; i++) {
             vertexCount += this.children[i].getTreeVertexCount();
         }
@@ -668,7 +682,7 @@ export abstract class SimulationElement3d {
     }
 
     getIndexCount() {
-        let indexCount = this.geometry.getIndexes(this.isWireframe()).length;
+        let indexCount = this.getIndexBuffer().length;
         for (let i = 0; i < this.children.length; i++) {
             indexCount += this.children[i].getIndexCount();
         }
@@ -683,39 +697,34 @@ export abstract class SimulationElement3d {
         }
     }
 
-    private texturedCube() {
-        if (!this.shader) return null;
+    private getTextureLayout() {
+        if (!this.shader || this.isWireframe()) return null;
+        if (!this.material.getTexture() && !this.nextMaterial?.getTexture()) return null;
         const backend = this.shader.getCompatibleBackend();
         if (
             this.shader !== getDefaultShaderForBackend(backend) &&
             this.shader !== getDefaultVertexColorShaderForBackend(backend)
         )
             return null;
-        const geometry = this.getGeometry();
-        return geometry instanceof CubeGeometry &&
-            geometry.getVertices().length === 8 &&
-            !this.isWireframe() &&
-            (this.material.getTexture() || this.nextMaterial?.getTexture())
-            ? geometry
-            : null;
+        return this.getGeometry().getTextureLayout();
     }
 
     getVertexCallBuffer() {
         if (!this.shader) throw logger.error(SIM_ELEMENT_3D_NOT_INIT_ERROR);
 
         this.refreshGeometry();
-        const cube = this.texturedCube();
+        const layout = this.getTextureLayout();
         if (
             this.vertexCache.shouldUpdate() ||
-            cube !== this.cachedCube ||
+            layout !== this.cachedTextureLayout ||
             this.cachedColorRevision !== this.material.getColorRevision()
         ) {
             this.cachedColorRevision = this.material.getColorRevision();
-            this.cachedCube = cube;
+            this.cachedTextureLayout = layout;
             const geometry = this.getGeometry();
             const vertices = geometry.getVertices();
-            const count = cube?.faceCorners.length ?? vertices.length;
-            geometry.prepareUVs();
+            const count = layout?.vertexIndices.length ?? vertices.length;
+            if (!layout) geometry.prepareUVs();
             const stride = this.shader.getBufferLength();
             let vertexBuffer = this.vertexCache.getCache();
             if (vertexBuffer.length !== count * stride) {
@@ -723,12 +732,15 @@ export abstract class SimulationElement3d {
             }
 
             for (let i = 0; i < count; i++) {
-                const index = cube?.faceCorners[i] ?? i;
-                this.shader.setVertexInfo(this, vertexBuffer, vertices[index], index, i * stride);
-                if (cube) {
-                    vertexBuffer[i * stride + 7] = i % 4 === 1 || i % 4 === 2 ? 1 : 0;
-                    vertexBuffer[i * stride + 8] = i % 4 < 2 ? 1 : 0;
-                }
+                const index = layout?.vertexIndices[i] ?? i;
+                this.shader.setVertexInfo(
+                    this,
+                    vertexBuffer,
+                    vertices[index],
+                    index,
+                    i * stride,
+                    layout?.uvs[i]
+                );
             }
 
             this.vertexCache.setCache(vertexBuffer);
@@ -741,7 +753,8 @@ export abstract class SimulationElement3d {
 
     getIndexBuffer() {
         const order =
-            this.texturedCube()?.faceIndices ?? this.getGeometry().getIndexes(this.isWireframe());
+            this.getTextureLayout()?.triangleIndices ??
+            this.getGeometry().getIndexes(this.isWireframe());
         if (!this.indexBufferCache || this.indexBufferCache.source !== order) {
             this.indexBufferCache = { cache: new Uint32Array(order), source: order };
         }
@@ -1838,12 +1851,9 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
         return this.matrixBuffer;
     }
 
-    getTreeVertexCount() {
-        return this.obj.getTreeVertexCount();
-    }
-
-    getIndexCount() {
-        return this.obj.getIndexCount();
+    getPackedVertexCount(): number {
+        const templateCount = this.obj.getPackedVertexCount();
+        return this.ownAppearance ? super.getPackedVertexCount() : templateCount;
     }
 
     getGeometryTopology() {
