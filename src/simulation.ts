@@ -496,12 +496,16 @@ export class Simulation {
             );
 
             const queued = this.transparentElements.getArray();
-            const spatial = queued.slice(0, this.transparentElements.length).filter(obj => obj.is3d);
+            const spatial = queued
+                .slice(0, this.transparentElements.length)
+                .filter((obj) => obj.is3d);
             for (const obj of spatial) {
                 const model = obj.getModelMatrix();
-                // Clip-space w is forward camera depth for the perspective projection.
-                const depth = worldProjectionMatrix[3] * model[12] + worldProjectionMatrix[7] * model[13]
-                    + worldProjectionMatrix[11] * model[14] + worldProjectionMatrix[15];
+                const depth =
+                    worldProjectionMatrix[3] * model[12] +
+                    worldProjectionMatrix[7] * model[13] +
+                    worldProjectionMatrix[11] * model[14] +
+                    worldProjectionMatrix[15];
                 this.transparentDepths.set(obj, depth);
             }
             spatial.sort((a, b) => this.transparentDepths.get(b)! - this.transparentDepths.get(a)!);
