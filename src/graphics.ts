@@ -84,6 +84,7 @@ export abstract class SimulationElement3d {
     isEmpty = false;
     private nextMaterial: Material | null = null;
     private materialMix = 0;
+    private transforms = new Map<boolean, TransformCache>();
 
     constructor(pos: Vector3, rotation: Vector3, color = globalInfo.getDefaultColor()) {
         this.pos = pos;
@@ -360,14 +361,17 @@ export abstract class SimulationElement3d {
         return `{ "topology": "${topologyString}", "transparent": ${this.isTransparent()}, "cullMode": "${this.cullMode}" }`;
     }
 
-    private transforms = new Map<boolean, TransformCache>();
-
     private inheritedTransform(screen: boolean, stamp: object | null): TransformCache {
         let state = this.transforms.get(screen);
-        if (!state) this.transforms.set(screen, (state = new TransformCache()));
+        if (!state) {
+            state = new TransformCache();
+            this.transforms.set(screen, state);
+        }
+
         if (stamp && state.stamp === stamp) return state;
         const parent = this.parent?.inheritedTransform(screen, stamp);
         const height = !parent && screen ? (this.sim?.getCamera().getScreenSize()[1] ?? 0) : 0;
+
         if (
             !state.version ||
             state.parent !== this.parent ||
@@ -377,22 +381,31 @@ export abstract class SimulationElement3d {
             state.screenHeight !== height
         ) {
             const matrix = state.matrix;
-            if (parent) matrix.set(parent.matrix);
-            else mat4.identity(matrix);
+            if (parent) {
+                matrix.set(parent.matrix);
+            } else {
+                mat4.identity(matrix);
+            }
+
             state.position.set(this.pos);
             state.rotation.set(this.rotation);
             mat4.translate(matrix, this.pos, matrix);
+
+            // 13 for y translation in matrix
             if (height) matrix[13] += height;
+
             mat4.rotateZ(matrix, this.rotation[2], matrix);
             if (!screen) {
                 mat4.rotateY(matrix, this.rotation[1], matrix);
                 mat4.rotateX(matrix, this.rotation[0], matrix);
             }
+
             state.parent = this.parent;
             state.parentVersion = parent?.version ?? 0;
             state.screenHeight = height;
             state.version++;
         }
+
         state.stamp = stamp;
         return state;
     }

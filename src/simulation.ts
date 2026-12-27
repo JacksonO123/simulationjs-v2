@@ -458,8 +458,9 @@ export class Simulation {
     }
 
     private scheduleFrame() {
-        if (this.running && this.frame && this.frameId === null)
+        if (this.running && this.frame && this.frameId === null) {
             this.frameId = requestAnimationFrame(this.frame);
+        }
     }
 
     dispose() {
