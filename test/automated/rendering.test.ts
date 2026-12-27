@@ -592,6 +592,67 @@ test('WebGPU recreates object buffers on device changes and rewrites uniforms af
     assert.equal(b.log.args('createBindGroup').length, 1);
 });
 
+test('transparent planes sort by geometry depth when their origins coincide', async (t) => {
+    const clock = installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const points = (z: number) => [api.vertex(0, 0, z), api.vertex(1, 0, z), api.vertex(0, 1, z)];
+    const tint = color(255, 0, 0, 0.5);
+    const nearPlane = new api.Plane(vector3(), points(-3), tint);
+    const farPlane = new api.Plane(vector3(), points(-8), tint);
+    sim.add(farPlane);
+    sim.add(nearPlane);
+    const draw = t.mock.method(sim.getBackend(), 'draw', () => {});
+    sim.start();
+    await Promise.resolve();
+    await clock.step();
+    assert.deepEqual(
+        draw.mock.calls.map((c) => c.arguments[0]),
+        [farPlane, nearPlane]
+    );
+    draw.mock.resetCalls();
+    nearPlane.setPoints(points(-12));
+    await clock.step();
+    assert.deepEqual(
+        draw.mock.calls.map((c) => c.arguments[0]),
+        [nearPlane, farPlane]
+    );
+    sim.stop();
+});
+
+test('nested drawables keep opaque children first and transparent 2D slots stable', async (t) => {
+    const clock = installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const tint = color(255, 0, 0, 0.5);
+    const parent = new Cube(vector3(0, 0, -10), 1, 1, 1, tint);
+    const child = new Cube(vector3(0, 0, 6), 1, 1, 1, tint);
+    const opaque = new Cube(vector3(), 1, 1, 1);
+    const overlay = new Square(vector2(), 2, 2, tint);
+    parent.add(child);
+    parent.add(overlay);
+    parent.add(opaque);
+    sim.add(parent);
+    const draw = t.mock.method(sim.getBackend(), 'draw', () => {});
+    sim.start();
+    await Promise.resolve();
+    await clock.step();
+    assert.deepEqual(
+        draw.mock.calls.map((c) => c.arguments[0]),
+        [opaque, parent, overlay, child]
+    );
+    draw.mock.resetCalls();
+    child.getRelativePos()[2] = -6;
+    await clock.step();
+    assert.deepEqual(
+        draw.mock.calls.map((c) => c.arguments[0]),
+        [opaque, child, overlay, parent]
+    );
+    sim.stop();
+});
+
 test('transparent 3D siblings swap draw order when the camera turns around', async (t) => {
     const clock = installClock(t);
     const { gl } = webgl();

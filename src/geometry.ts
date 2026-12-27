@@ -47,6 +47,7 @@ export abstract class Geometry<T extends EmptyParams> {
     protected triangleOrder: number[];
     protected abstract params: T;
     protected vertices: Vector3[];
+    protected boundsCenter: Vector3 | null = null;
     protected topology: 'list' | 'strip';
     private uvDirty = true;
     private uvSources: Vertex[] = [];
@@ -117,6 +118,7 @@ export abstract class Geometry<T extends EmptyParams> {
     computeVertices() {}
 
     compute() {
+        this.boundsCenter = null;
         this.uvDirty = true;
         this.computeVertices();
         this.updated = false;
@@ -273,6 +275,21 @@ export abstract class Geometry<T extends EmptyParams> {
 
     getIndexes(wireframe: boolean) {
         return wireframe ? this.wireframeOrder : this.triangleOrder;
+    }
+
+    getBoundsCenter() {
+        if (this.boundsCenter) return this.boundsCenter;
+        const first = this.vertices[0];
+        if (!first) return vector3();
+
+        const min = cloneBuf(first);
+        const max = cloneBuf(first);
+        for (const point of this.vertices) {
+            vec3.min(min, point, min);
+            vec3.max(max, point, max);
+        }
+        this.boundsCenter = vec3.lerp(min, max, 0.5);
+        return this.boundsCenter;
     }
 
     getVertices() {
@@ -808,6 +825,7 @@ export class TraceLinesGeometry extends Geometry<TraceLinesParams> {
     }
 
     addVertex(vert: Vector3) {
+        this.boundsCenter = null;
         this.vertices.push(vert);
         if (this.params.maxLength && this.vertices.length > this.params.maxLength) {
             this.vertices.shift();
@@ -817,6 +835,7 @@ export class TraceLinesGeometry extends Geometry<TraceLinesParams> {
     }
 
     clear() {
+        this.boundsCenter = null;
         this.vertices = [];
         this.wireframeOrder = [];
     }

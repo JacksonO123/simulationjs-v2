@@ -236,6 +236,9 @@ export class Simulation {
     private backend: SimJsBackend;
     private camera: Camera;
     private shadersToInit: SimJSShader[];
+    private scratchBuffers = {
+        worldCenter: vector3()
+    };
 
     constructor(idOrCanvasRef: string | HTMLCanvasElement, options: SimulationOptions = {}) {
         const {
@@ -495,24 +498,7 @@ export class Simulation {
                 false
             );
 
-            const queued = this.transparentElements.getArray();
-            const spatial = queued
-                .slice(0, this.transparentElements.length)
-                .filter((obj) => obj.is3d);
-            for (const obj of spatial) {
-                const model = obj.getModelMatrix();
-                const depth =
-                    worldProjectionMatrix[3] * model[12] +
-                    worldProjectionMatrix[7] * model[13] +
-                    worldProjectionMatrix[11] * model[14] +
-                    worldProjectionMatrix[15];
-                this.transparentDepths.set(obj, depth);
-            }
-            spatial.sort((a, b) => this.transparentDepths.get(b)! - this.transparentDepths.get(a)!);
-            let spatialIndex = 0;
-            for (let i = 0; i < this.transparentElements.length; i++) {
-                if (queued[i].is3d) queued[i] = spatial[spatialIndex++];
-            }
+            this.sortTransparentElements();
 
             this.renderScene(
                 backend,
@@ -530,6 +516,32 @@ export class Simulation {
         };
 
         requestAnimationFrame(frame);
+    }
+
+    private sortTransparentElements() {
+        const queued = this.transparentElements.getArray();
+        queued.length = this.transparentElements.length;
+        if (queued.length < 2) return;
+
+        const spatial = queued.filter((obj) => obj.is3d);
+        if (spatial.length < 2) return;
+
+        const projection = this.worldProjection;
+        for (const obj of spatial) {
+            const center = obj.getWorldCenter(this.scratchBuffers.worldCenter);
+            const depth =
+                projection[3] * center[0] +
+                projection[7] * center[1] +
+                projection[11] * center[2] +
+                projection[15];
+            this.transparentDepths.set(obj, depth);
+        }
+        spatial.sort((a, b) => this.transparentDepths.get(b)! - this.transparentDepths.get(a)!);
+
+        let spatialIndex = 0;
+        for (let i = 0; i < queued.length; i++) {
+            if (queued[i].is3d) queued[i] = spatial[spatialIndex++];
+        }
     }
 
     private renderScene(

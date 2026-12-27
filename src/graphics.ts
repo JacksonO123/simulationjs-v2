@@ -296,6 +296,11 @@ export abstract class SimulationElement3d {
         this.negatedCenterOffsetValid = false;
     }
 
+    getWorldCenter(out: Vector3) {
+        this.refreshGeometry();
+        return vec3.transformMat4(this.geometry.getBoundsCenter(), this.getModelMatrix(), out);
+    }
+
     getModelMatrix() {
         this.updateModelMatrix3d();
         return this.modelMatrix;
@@ -1880,6 +1885,10 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
 
     getIndexBuffer(): Uint32Array {
         return this.ownAppearance ? super.getIndexBuffer() : this.obj.getIndexBuffer();
+    }
+
+    getWorldCenter(out: Vector3) {
+        return this.obj.getWorldCenter(out);
     }
 
     getModelMatrix() {
