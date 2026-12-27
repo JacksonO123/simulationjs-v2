@@ -691,3 +691,32 @@ test('WebGL packs a square into four ten-float vertex records', (t) => {
     api.defaultWebGLShader.init(gl);
     assert.equal(tile.getVertexCallBuffer().byteLength, 160);
 });
+
+test('WebGL skips separate attributes when computing vertex stride and offsets', () => {
+    const { gl, log } = webgl();
+    const shader = new SimJSWebGLShader(
+        'vertex source',
+        'fragment source',
+        [],
+        () => {},
+        defaultVertexBufferWriter,
+        () => ({
+            attributeLocations: [
+                { position: 3 },
+                { transform: 16 },
+                { tint: 4 },
+                { uv: 2 }
+            ] as const,
+            uniformLocations: []
+        }),
+        ['transform', 'tint']
+    );
+    shader.init(gl);
+    assert.equal(shader.getBufferLength(), 5);
+    const buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, 100);
+    shader.setupVertexAttributes(buffer, 32);
+    assert.deepEqual(log.args('vertexAttribPointer'), [
+        [0, 3, gl.FLOAT, false, 20, 32],
+        [2, 2, gl.FLOAT, false, 20, 44]
+    ]);
+});
