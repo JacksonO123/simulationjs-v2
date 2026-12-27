@@ -108,7 +108,7 @@ export class WebGPUBackend extends SimJsBackend<{
         if (!this.device || !this.ctx) throw logger.error('Invalid render start state');
 
         const colorAttachment: GPURenderPassColorAttachment = {
-            // @ts-ignore
+            // @ts-expect-error The canvas texture view is assigned in preRender.
             view: undefined, // Assigned later
 
             clearValue: this.clearColor.toObject(),
@@ -235,7 +235,7 @@ export class WebGPUBackend extends SimJsBackend<{
         const vertexVersion = obj.getVertexCacheVersion();
         const vertexGen = this.buffers.gpuVertexCallBuffer.getGeneration();
         const indexGen = this.buffers.gpuIndexBuffer.getGeneration();
-        let cached = this.drawCache.get(obj);
+        const cached = this.drawCache.get(obj);
 
         if (
             !cached ||

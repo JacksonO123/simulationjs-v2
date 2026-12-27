@@ -176,6 +176,7 @@ export type SpecificBackendType<T extends BackendType> = BackendSpecificType<
 export type SpecificShaderType<T extends BackendType> = BackendSpecificType<
     T,
     SimJSWebGPUShader,
+    // oxlint-disable-next-line typescript/no-explicit-any
     SimJSWebGLShader<any>
 >;
 
