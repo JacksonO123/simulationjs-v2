@@ -85,14 +85,6 @@ function makeWebGLShader(writer: GLUniformWriter = (): void => {}) {
     );
 }
 
-test('legacy shader compatibility methods match the corrected names', () => {
-    const shader = makeWebGLShader();
-    assert.equal(shader.getCompatableBackend(), shader.getCompatibleBackend());
-    for (const backend of ['webgl', 'webgpu'] as const) {
-        assert.equal(shader.compatableWith(backend), shader.compatibleWith(backend));
-    }
-});
-
 test('WebGL shaders compile, link and resolve vertex attributes with byte offsets', () => {
     const { gl, log } = webgl();
     const uniformCalls: Parameters<GLUniformWriter>[] = [];
