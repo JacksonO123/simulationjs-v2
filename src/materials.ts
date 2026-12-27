@@ -6,8 +6,12 @@ export type TextureAssignment = { whileLoading?: 'hidden' | 'material' };
 export class Material {
     private colorRevision = 0;
     /** Call after editing a returned Color or vertex-color array in place. */
-    touchColors() { this.colorRevision++; }
-    getColorRevision() { return this.colorRevision; }
+    touchColors() {
+        this.colorRevision++;
+    }
+    getColorRevision() {
+        return this.colorRevision;
+    }
     private texture: Texture | null = null;
     private whileLoading: 'material' | 'hidden' = 'material';
 

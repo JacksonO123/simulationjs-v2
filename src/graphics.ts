@@ -688,7 +688,11 @@ export abstract class SimulationElement3d {
 
         this.refreshGeometry();
         const cube = this.texturedCube();
-        if (this.vertexCache.shouldUpdate() || cube !== this.cachedCube || this.cachedColorRevision !== this.material.getColorRevision()) {
+        if (
+            this.vertexCache.shouldUpdate() ||
+            cube !== this.cachedCube ||
+            this.cachedColorRevision !== this.material.getColorRevision()
+        ) {
             this.cachedColorRevision = this.material.getColorRevision();
             this.cachedCube = cube;
             const geometry = this.getGeometry();
