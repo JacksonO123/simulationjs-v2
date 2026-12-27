@@ -699,7 +699,7 @@ test('WebGL skips separate attributes when computing vertex stride and offsets',
         'fragment source',
         [],
         () => {},
-        defaultVertexBufferWriter,
+        () => {},
         () => ({
             attributeLocations: [
                 { position: 3 },
@@ -711,12 +711,33 @@ test('WebGL skips separate attributes when computing vertex stride and offsets',
         }),
         ['transform', 'tint']
     );
-    shader.init(gl);
     assert.equal(shader.getBufferLength(), 5);
+    shader.init(gl);
     const buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, 100);
     shader.setupVertexAttributes(buffer, 32);
     assert.deepEqual(log.args('vertexAttribPointer'), [
         [0, 3, gl.FLOAT, false, 20, 32],
         [2, 2, gl.FLOAT, false, 20, 44]
+    ]);
+});
+
+test('WebGL preserves packed offsets when an attribute is inactive in one context', () => {
+    const shader = makeWebGLShader(() => {});
+    const first = webgl();
+    const second = webgl();
+    first.gl.getAttribLocation = (_, name) => (name === 'position' ? -1 : 3);
+    shader.init(first.gl);
+    shader.init(second.gl);
+    for (const { gl } of [first, second]) {
+        const buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, 100);
+        shader.setupVertexAttributes(buffer, 32, gl);
+    }
+    assert.deepEqual(first.log.args('enableVertexAttribArray'), [[3]]);
+    assert.deepEqual(first.log.args('vertexAttribPointer'), [
+        [3, 4, first.gl.FLOAT, false, 28, 44]
+    ]);
+    assert.deepEqual(second.log.args('vertexAttribPointer'), [
+        [0, 3, second.gl.FLOAT, false, 28, 32],
+        [1, 4, second.gl.FLOAT, false, 28, 44]
     ]);
 });

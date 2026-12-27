@@ -3,7 +3,7 @@ import { FLOAT_SIZE } from '../constants.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
 import { orthogonalMatrix, worldProjectionMatrix } from '../simulation.js';
-import { VertexBufferWriter, WebGLBufferDecleration as WebGLBufferDeclaration } from '../types.js';
+import { VertexBufferWriter, WebGLBufferDeclaration } from '../types.js';
 import {
     defaultVertexBufferWriter,
     defaultVertexColorBufferWriter,
@@ -39,14 +39,14 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
     private contexts = new WeakMap<
         WebGL2RenderingContext,
         {
-            layout: T;
             info: ProgramInfoLayoutToInfo<T>;
             buffers: WebGLMemoBuffer[];
         }
     >();
     private gl: WebGL2RenderingContext | null = null;
     private uniformBufferWriter: WebGLUniformBufferWriter<ProgramInfoLayoutToInfo<T>>;
-    private getShaderProgramInfoFn: () => T;
+    private readonly layout: T;
+    private readonly vertexAttributes: { index: number; size: number; byteOffset: number }[] = [];
     private vertexSource: string;
     private fragmentSource: string;
     private bufferDeclarations: WebGLBufferDeclaration[];
@@ -58,7 +58,7 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         uniformBufferWriter: WebGLUniformBufferWriter<ProgramInfoLayoutToInfo<T>>,
         vertexBufferWriter: VertexBufferWriter,
         getShaderProgramInfoFn: () => T,
-        private readonly separateBufferAttributes: readonly string[] = ['instanceMatrix']
+        separateBufferAttributes: readonly string[] = ['instanceMatrix']
     ) {
         super('webgl', vertexBufferWriter);
 
@@ -66,7 +66,15 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         this.vertexSource = vertexSource;
         this.fragmentSource = fragmentSource;
         this.uniformBufferWriter = uniformBufferWriter;
-        this.getShaderProgramInfoFn = getShaderProgramInfoFn;
+        this.layout = getShaderProgramInfoFn();
+        this.layout.attributeLocations.forEach((attribute, index) => {
+            const name = Object.keys(attribute)[0];
+            if (separateBufferAttributes.includes(name)) return;
+
+            const size = attribute[name];
+            this.vertexAttributes.push({ index, size, byteOffset: this.bufferLength * FLOAT_SIZE });
+            this.bufferLength += size;
+        });
         this.bufferDeclarations = bufferDeclarations;
     }
 
@@ -74,12 +82,11 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         let state = this.contexts.get(gl);
         if (!state) {
             const program = this.initShaderProgram(gl, this.vertexSource, this.fragmentSource);
-            const layout = this.getShaderProgramInfoFn();
-            const info = this.programInfoLayoutToProgramInfo(program, gl, layout);
+            const info = this.programInfoLayoutToProgramInfo(program, gl, this.layout);
             const buffers = this.bufferDeclarations.map(
                 (dec) => new WebGLMemoBuffer(gl, dec.target, dec.usage, dec.defaultCapacity ?? 0)
             );
-            state = { layout, info, buffers };
+            state = { info, buffers };
             this.contexts.set(gl, state);
         }
         this.gl = gl;
@@ -100,13 +107,10 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         const attributeLocations: [string, number][] = [];
         const uniformLocations: [string, WebGLUniformLocation | null][] = [];
 
-        let bufferLength = 0;
         for (const attribute of layout.attributeLocations) {
             const name = Object.keys(attribute)[0];
             attributeLocations.push([name, gl.getAttribLocation(program, name)]);
-            if (!this.separateBufferAttributes.includes(name)) bufferLength += attribute[name];
         }
-        this.bufferLength = bufferLength;
 
         for (const uniform of layout.uniformLocations) {
             const name = Object.keys(uniform)[0];
@@ -181,29 +185,23 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
 
     setupVertexAttributes(buffer: WebGLMemoBuffer, vertexCallOffset: number, gl = this.gl) {
         if (!gl) throw logger.error('Shader not initialized');
-        const { info, layout } = this.contextState(gl);
+        const { info } = this.contextState(gl);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer.getBuffer());
 
-        const STRIDE = this.bufferLength * FLOAT_SIZE;
-        let localOffset = 0;
-
-        for (let i = 0; i < info.attributeLocations.length; i++) {
-            const [key, loc] = info.attributeLocations[i];
-            if (this.separateBufferAttributes.includes(String(key))) continue;
-            const size = layout.attributeLocations[i][key];
-
-            gl.enableVertexAttribArray(loc);
+        const stride = this.bufferLength * FLOAT_SIZE;
+        for (const { index, size, byteOffset } of this.vertexAttributes) {
+            const location = info.attributeLocations[index][1];
+            if (location < 0) continue;
+            gl.enableVertexAttribArray(location);
             gl.vertexAttribPointer(
-                loc,
+                location,
                 size,
                 gl.FLOAT,
                 false,
-                STRIDE,
-                vertexCallOffset + localOffset
+                stride,
+                vertexCallOffset + byteOffset
             );
-
-            localOffset += size * FLOAT_SIZE;
         }
     }
 }

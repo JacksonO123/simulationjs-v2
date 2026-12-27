@@ -145,7 +145,7 @@ export type WebGPUBufferDeclaration = {
     defaultSize?: number;
 };
 
-export type WebGLBufferDecleration = {
+export type WebGLBufferDeclaration = {
     target: GLenum;
     usage: GLenum;
     defaultCapacity?: number;
