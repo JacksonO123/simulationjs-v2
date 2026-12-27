@@ -526,45 +526,56 @@ export abstract class SimulationElement3d {
                 from.b + (to.b - from.b) * p,
                 from.a + (to.a - from.a) * p
             );
-        const sameColor = (a: Color, b: Color) => a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+        const sameColor = (a: Color, b: Color) =>
+            a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
         const count = Math.max(start.getVertexColors().length, target.getVertexColors().length);
         let changesColor = !sameColor(start.getColor(), target.getColor());
         for (let i = 0; !changesColor && i < count; i++) {
-            changesColor = !sameColor(start.getVertexColors()[i] ?? start.getColor(),
-                target.getVertexColors()[i] ?? target.getColor());
+            changesColor = !sameColor(
+                start.getVertexColors()[i] ?? start.getColor(),
+                target.getVertexColors()[i] ?? target.getColor()
+            );
         }
         if (changesColor && seconds > 0) {
             // A polygon may reuse the same Color for several vertices. Give each
             // animated vertex independent working storage before the first frame.
-            this.material.setVertexColors(Array.from({ length: count }, (_, i) =>
-                (start.getVertexColors()[i] ?? start.getColor()).clone()));
+            this.material.setVertexColors(
+                Array.from({ length: count }, (_, i) =>
+                    (start.getVertexColors()[i] ?? start.getColor()).clone()
+                )
+            );
         }
-        return transitionValues(delta => {
-            if (this.nextMaterial !== target) return;
-            this.materialMix += delta;
-            if (!changesColor) return;
-            const p = Math.max(0, Math.min(1, this.materialMix));
-            this.material.setColor(blend(start.getColor(), target.getColor(), p));
+        return transitionValues(
+            (delta) => {
+                if (this.nextMaterial !== target) return;
+                this.materialMix += delta;
+                if (!changesColor) return;
+                const p = Math.max(0, Math.min(1, this.materialMix));
+                this.material.setColor(blend(start.getColor(), target.getColor(), p));
 
-            this.material.setHasVertexColors(count > 0);
-            const colors = this.material.getVertexColors();
-            for (let i = 0; i < count; i++) {
-                const from = start.getVertexColors()[i] ?? start.getColor();
-                const to = target.getVertexColors()[i] ?? target.getColor();
-                const result = colors[i];
-                result.r = from.r + (to.r - from.r) * p;
-                result.g = from.g + (to.g - from.g) * p;
-                result.b = from.b + (to.b - from.b) * p;
-                result.a = from.a + (to.a - from.a) * p;
-            }
-            this.vertexCache.updated();
-        }, () => {
-            if (this.nextMaterial !== target) return;
-            this.material = target;
-            this.nextMaterial = null;
-            this.materialMix = 0;
-            this.vertexCache.updated();
-        }, seconds, easing);
+                this.material.setHasVertexColors(count > 0);
+                const colors = this.material.getVertexColors();
+                for (let i = 0; i < count; i++) {
+                    const from = start.getVertexColors()[i] ?? start.getColor();
+                    const to = target.getVertexColors()[i] ?? target.getColor();
+                    const result = colors[i];
+                    result.r = from.r + (to.r - from.r) * p;
+                    result.g = from.g + (to.g - from.g) * p;
+                    result.b = from.b + (to.b - from.b) * p;
+                    result.a = from.a + (to.a - from.a) * p;
+                }
+                this.vertexCache.updated();
+            },
+            () => {
+                if (this.nextMaterial !== target) return;
+                this.material = target;
+                this.nextMaterial = null;
+                this.materialMix = 0;
+                this.vertexCache.updated();
+            },
+            seconds,
+            easing
+        );
     }
 
     move(amount: Vector3, t = 0, f?: LerpFunc) {
