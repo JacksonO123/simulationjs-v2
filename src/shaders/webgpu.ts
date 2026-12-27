@@ -39,15 +39,16 @@ const defaultInfos = [
 ];
 
 const lastWrittenUniforms = new WeakMap<
-    SimulationElement3d,
+    GPUBuffer,
     { projection: Mat4; model: Mat4; objectAlpha: number; mix: number }
 >();
 const objectAlphaScratch = new Float32Array(1);
 
 const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el) => {
     const projBuf = el.is3d ? worldProjectionMatrix : orthogonalMatrix;
-    let buffer = el.getUniformBuffer() as WebGPUMemoBuffer | null;
-    if (!buffer) {
+    let buffer = el.getUniformBuffer();
+    if (!(buffer instanceof WebGPUMemoBuffer) || !buffer.belongsTo(device)) {
+        buffer?.destroy();
         buffer = new WebGPUMemoBuffer(
             device,
             GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -58,7 +59,8 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
 
     const modelMatrix = el.getModelMatrix();
 
-    let last = lastWrittenUniforms.get(el);
+    const uniformBuffer = buffer.as('webgpu').getBuffer();
+    let last = lastWrittenUniforms.get(uniformBuffer);
     if (!last) {
         last = {
             projection: new Float32Array(mat4ByteLength / 4) as Mat4,
@@ -66,12 +68,12 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
             mix: 0,
             objectAlpha: Number.NaN
         };
-        lastWrittenUniforms.set(el, last);
+        lastWrittenUniforms.set(uniformBuffer, last);
     }
 
     if (!mat4.equals(last.projection, projBuf)) {
         device.queue.writeBuffer(
-            buffer.getBuffer(),
+            uniformBuffer,
             worldProjMatOffset,
             projBuf.buffer,
             projBuf.byteOffset,
@@ -82,7 +84,7 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
 
     if (!mat4.equals(last.model, modelMatrix)) {
         device.queue.writeBuffer(
-            buffer.getBuffer(),
+            uniformBuffer,
             modelProjMatOffset,
             modelMatrix.buffer,
             modelMatrix.byteOffset,
@@ -95,7 +97,7 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
     if (objectAlpha !== last.objectAlpha) {
         objectAlphaScratch[0] = objectAlpha;
         device.queue.writeBuffer(
-            buffer.getBuffer(),
+            uniformBuffer,
             objectAlphaOffset,
             objectAlphaScratch.buffer,
             objectAlphaScratch.byteOffset,
@@ -108,7 +110,7 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
     if (mix !== last.mix) {
         objectAlphaScratch[0] = mix;
         device.queue.writeBuffer(
-            buffer.getBuffer(),
+            uniformBuffer,
             objectAlphaOffset + 4,
             objectAlphaScratch.buffer,
             0,
@@ -120,7 +122,8 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
     if (el.isInstance) {
         const instance = el as Instance<SimulationElement3d>;
         let instanceBuffer = instance.getInstanceGpuBuffer();
-        if (!instanceBuffer) {
+        if (!(instanceBuffer instanceof WebGPUMemoBuffer) || !instanceBuffer.belongsTo(device)) {
+            instanceBuffer?.destroy();
             instanceBuffer = new WebGPUMemoBuffer(device, defaultInfos[0].usage, 0);
             instance.setInstanceGpuBuffer(instanceBuffer);
         }

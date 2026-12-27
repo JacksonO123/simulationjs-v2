@@ -13,6 +13,10 @@ export class WebGPUMemoBuffer extends MemoBuffer {
         this.usage = usage;
     }
 
+    belongsTo(device: GPUDevice) {
+        return this.device === device;
+    }
+
     allocBuffer() {
         if (this.buffer) this.buffer.destroy();
         this.buffer = this.device.createBuffer({
