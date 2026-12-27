@@ -1565,7 +1565,7 @@ export class Spline2d extends SimulationElement2d {
     private coloredMaterial?: Material;
     private splineColorRevision = -1;
 
-    private refreshSplineColors() {
+    private refreshSplineGeometryAndColors() {
         this.refreshGeometry();
         if (
             this.coloredVertices !== this.geometry.getVertices() ||
@@ -1594,7 +1594,7 @@ export class Spline2d extends SimulationElement2d {
             colorArray[i] = vertexColor;
             colorArray[numVertices - i - 1] = vertexColor;
         }
-        // Splines always pack their interpolated colors, even after a basic material swap.
+
         if (!this.material.hasVertexColors()) this.material.setHasVertexColors(true);
         this.material.setVertexColors(colorArray);
         this.coloredVertices = this.geometry.getVertices();
@@ -1603,13 +1603,12 @@ export class Spline2d extends SimulationElement2d {
     }
 
     getVertexCallBuffer() {
-        this.refreshSplineColors();
+        this.refreshSplineGeometryAndColors();
         return super.getVertexCallBuffer();
     }
 
     isTransparent() {
-        // The renderer classifies objects before it requests the packed vertex buffer.
-        this.refreshSplineColors();
+        this.refreshSplineGeometryAndColors();
         return super.isTransparent();
     }
 
@@ -1737,7 +1736,6 @@ export class Spline2d extends SimulationElement2d {
 
     fillAll(color: Color, t = 0, f?: LerpFunc) {
         const target = color.clone();
-        // A color can be shared by multiple stops or by a stop and the base fill.
         const stops = new Set<Color>();
         for (const point of this.geometry.getPoints()) {
             for (const stop of point.getColors()) {
@@ -1764,7 +1762,7 @@ export class Spline2d extends SimulationElement2d {
                 () => {
                     for (const stop of stops) stop.setValues(target);
                     this.material.touchColors();
-                    this.refreshSplineColors();
+                    this.refreshSplineGeometryAndColors();
                 },
                 t,
                 f

@@ -463,11 +463,13 @@ export class Simulation {
     dispose() {
         if (this.disposed) return;
         this.disposed = true;
+
         this.stop();
         removeEventListener('resize', this.resizeListener);
         for (const object of this.scene) object.delete();
         this.scene.length = 0;
         for (const dispose of this.eventDisposers) dispose();
+
         this.eventDisposers.length = 0;
         this.transparentElements.clearCache();
         this.resizeEvents.length = 0;

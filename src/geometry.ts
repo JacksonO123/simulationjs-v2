@@ -368,13 +368,13 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
     protected wireframeOrder = [0, 1, 2, 3, 0, 2, 6, 5, 1, 6, 7, 4, 5, 7, 3, 4, 0, 5, 6, 3];
     // oxfmt-ignore
     protected triangleOrder = [
-    0, 1, 2, 2, 3 ,0,
-    6, 5, 4, 7, 6, 4,
-    4, 1, 0, 1, 4, 5,
-    2, 1, 5, 5, 6, 2,
-    0, 3, 4, 7, 4, 3,
-    3, 6, 7, 6, 3, 2
-  ];
+        0, 1, 2, 2, 3 ,0,
+        6, 5, 4, 7, 6, 4,
+        4, 1, 0, 1, 4, 5,
+        2, 1, 5, 5, 6, 2,
+        0, 3, 4, 7, 4, 3,
+        3, 6, 7, 6, 3, 2
+    ];
 
     private static readonly faceUVs = [vector2(0, 1), vector2(1, 1), vector2(1, 0), vector2(0, 0)];
     private static readonly textureLayout: TextureLayout = {
