@@ -16,8 +16,8 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
     private drawCache = new Map<
         SimulationElement3d,
         {
-            vertexOwner: object;
-            indexOwner: object;
+            vertexOwnerId: number;
+            indexOwnerId: number;
             vertexVersion: number;
             vertexOffset: number;
             vertexGen: number;
@@ -149,16 +149,16 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         const indexGen = this.buffers.gpuIndexBuffer.getGeneration();
         const cached = this.drawCache.get(obj);
 
-        let vertexOwner = cached?.vertexOwner ?? {};
-        let indexOwner = cached?.indexOwner ?? {};
+        let vertexOwnerId = cached?.vertexOwnerId ?? 0;
+        let indexOwnerId = cached?.indexOwnerId ?? 0;
         const vertexStale =
             !cached ||
-            !this.vertexRanges.owns(vertexCallOffset, vertexOwner) ||
+            !this.vertexRanges.owns(vertexCallOffset, vertexOwnerId) ||
             cached.vertexVersion !== vertexVersion ||
             cached.vertexOffset !== vertexCallOffset ||
             cached.vertexGen !== vertexGen;
         if (vertexStale) {
-            vertexOwner = this.vertexRanges.claim(vertexCallOffset, vertexCallBuffer.byteLength);
+            vertexOwnerId = this.vertexRanges.claim(vertexCallOffset, vertexCallBuffer.byteLength);
             shader.uploadVertexData(
                 this.buffers.gpuVertexCallBuffer,
                 vertexCallOffset,
@@ -182,18 +182,18 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
 
         const indexStale =
             !cached ||
-            !this.indexRanges.owns(indexOffset, indexOwner) ||
+            !this.indexRanges.owns(indexOffset, indexOwnerId) ||
             cached.indexArray !== indices ||
             cached.indexOffset !== indexOffset ||
             cached.indexGen !== indexGen;
         if (indexStale) {
-            indexOwner = this.indexRanges.claim(indexOffset, indices.byteLength);
+            indexOwnerId = this.indexRanges.claim(indexOffset, indices.byteLength);
             this.buffers.gpuIndexBuffer.write(indices, indexOffset);
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.gpuIndexBuffer.getBuffer());
 
         this.drawCache.set(obj, {
-            vertexOwner, indexOwner,
+            vertexOwnerId, indexOwnerId,
             vertexVersion,
             vertexOffset: vertexCallOffset,
             vertexGen,
