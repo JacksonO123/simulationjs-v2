@@ -769,7 +769,7 @@ test('texture-only material animation preserves packed vertices between frames',
     assert.equal(tile.getMaterial().getTexture(), material.getTexture());
 });
 
-test('concurrent starts share a failure and a later start retries', async t => {
+test('concurrent starts share a failure and a later start retries', async (t) => {
     installClock(t);
     const { gl } = webgl();
     const { canvas } = browser(t, { webgl2: gl });
@@ -777,7 +777,7 @@ test('concurrent starts share a failure and a later start retries', async t => {
     const backend = sim.getBackend();
     const original = backend.init.bind(backend);
     let calls = 0;
-    backend.init = async canvas => {
+    backend.init = async (canvas) => {
         if (++calls === 1) throw new Error('startup probe');
         await original(canvas);
     };
