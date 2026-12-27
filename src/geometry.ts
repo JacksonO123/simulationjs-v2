@@ -104,7 +104,7 @@ export abstract class Geometry<T extends EmptyParams> {
         const start = Math.floor(position);
         const from = colors[start] ?? fallback;
 
-        if (start === position || colors.length !== 0) return from;
+        if (start === position || colors.length === 0) return from;
 
         const to = colors[(start + 1) % this.originalVertexCount] ?? fallback;
         return interpolateColors([from, to], position - start);
