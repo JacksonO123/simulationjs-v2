@@ -393,7 +393,7 @@ test('partial subdivision interpolates UVs and colors along original polygon edg
 });
 
 test('concave L-shaped polygon keeps its full area in either winding', () => {
-    const points = [vertex(), vertex(3), vertex(3,1), vertex(1,1), vertex(1,3), vertex(0,3)];
+    const points = [vertex(), vertex(3), vertex(3, 1), vertex(1, 1), vertex(1, 3), vertex(0, 3)];
     for (const contour of [points, points.slice().reverse()]) {
         const polygon = new Polygon(vector2(), contour);
         verifyIndices(polygon, 12);
