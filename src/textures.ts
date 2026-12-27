@@ -79,9 +79,18 @@ export class Texture {
         this.width = image.width;
         this.height = image.height;
         // Canvas readback already produced private storage. Copy only caller-owned pixels.
-        this.pixels = 'data' in source ? new Uint8Array(image.data)
-            : new Uint8Array(image.data.buffer as ArrayBuffer, image.data.byteOffset, image.data.byteLength);
-        if (this.alpha !== 'auto') { this.transparent = this.alpha === 'blend'; return; }
+        this.pixels =
+            'data' in source
+                ? new Uint8Array(image.data)
+                : new Uint8Array(
+                      image.data.buffer as ArrayBuffer,
+                      image.data.byteOffset,
+                      image.data.byteLength
+                  );
+        if (this.alpha !== 'auto') {
+            this.transparent = this.alpha === 'blend';
+            return;
+        }
         for (let i = 3; i < this.pixels.length; i += 4) {
             if (this.pixels[i] < 255) {
                 this.transparent = true;

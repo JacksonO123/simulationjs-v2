@@ -226,17 +226,18 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         gl.bindTexture(gl.TEXTURE_2D, texture);
         if (!(data.source instanceof Uint8Array)) {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, data.source);
-        } else gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            gl.RGBA,
-            data.width,
-            data.height,
-            0,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            data.source
-        );
+        } else
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                gl.RGBA,
+                data.width,
+                data.height,
+                0,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                data.source
+            );
         const filter = data.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
         const wrap = data.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
