@@ -110,12 +110,17 @@ export abstract class Geometry<T extends EmptyParams> {
 
         for (let level = 0; level < this.subdivision; level++) {
             const points = this.vertices;
-            const additions = Math.min(points.length, (this.subdivisionVertexLimit ?? Infinity) - points.length);
+            const additions = Math.min(
+                points.length,
+                (this.subdivisionVertexLimit ?? Infinity) - points.length
+            );
             if (points.length < 2 || additions <= 0) break;
             const refined: Vector3[] = [];
             for (let i = 0; i < points.length; i++) {
                 refined.push(points[i]);
-                if (i < additions) refined.push(vec3.lerp(points[i], points[(i + 1) % points.length], 0.5));
+                if (i < additions) {
+                    refined.push(vec3.lerp(points[i], points[(i + 1) % points.length], 0.5));
+                }
             }
             this.vertices = refined;
         }
@@ -166,7 +171,10 @@ export abstract class Geometry<T extends EmptyParams> {
     }
 
     setSubdivisions(num: number, vertexLimit?: number) {
-        if (!Number.isFinite(num) && !(num === Infinity && Number.isSafeInteger(vertexLimit) && vertexLimit! > 0)) {
+        if (
+            !Number.isFinite(num) &&
+            !(num === Infinity && Number.isSafeInteger(vertexLimit) && vertexLimit! > 0)
+        ) {
             throw new RangeError('Unbounded subdivision');
         }
         if (num >= 0) {
@@ -713,7 +721,9 @@ export class Line3dGeometry extends Geometry<LineGeometryParams> {
 export class PolygonGeometry extends Geometry<EmptyParams> {
     protected params = {};
     private points: Vector3[];
-    getControlPoints() { return this.points; }
+    getControlPoints() {
+        return this.points;
+    }
 
     constructor(vertices: Vector3[]) {
         super('strip');
