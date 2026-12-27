@@ -51,7 +51,7 @@ class TransformCache {
     version = 0;
     parentVersion = -1;
     parent: SimulationElement3d | null = null;
-    stamp: object | null = null;
+    stamp: number | null = null;
     screenHeight = 0;
 }
 
@@ -361,14 +361,14 @@ export abstract class SimulationElement3d {
         return `{ "topology": "${topologyString}", "transparent": ${this.isTransparent()}, "cullMode": "${this.cullMode}" }`;
     }
 
-    private inheritedTransform(screen: boolean, stamp: object | null): TransformCache {
+    private inheritedTransform(screen: boolean, stamp: number | null): TransformCache {
         let state = this.transforms.get(screen);
         if (!state) {
             state = new TransformCache();
             this.transforms.set(screen, state);
         }
 
-        if (stamp && state.stamp === stamp) return state;
+        if (stamp !== null && state.stamp === stamp) return state;
         const parent = this.parent?.inheritedTransform(screen, stamp);
         const height = !parent && screen ? (this.sim?.getCamera().getScreenSize()[1] ?? 0) : 0;
 

@@ -17,6 +17,8 @@ import { WebGLBackend } from './backends/webgl.js';
 import { WebGPUBackend } from './backends/webgpu.js';
 import { SimJSShader } from './shaders/shader.js';
 
+let nextRenderStamp = 0;
+
 const simjsFrameRateCss = `.simjs-frame-rate {
   position: absolute;
   top: 0;
@@ -248,7 +250,7 @@ export class Simulation {
     private transparentDepths = new WeakMap<SimulationElement3d, number>();
     private transparentElements: CachedArray<SimulationElement3d>;
     private backend: SimJsBackend;
-    private renderStamp: object | null = null;
+    private renderStamp: number | null = null;
     private camera: Camera;
     private shadersToInit: SimJSShader[];
     private scratchBuffers = {
@@ -554,7 +556,7 @@ export class Simulation {
             worldProjectionMatrix.set(this.worldProjection);
             orthogonalMatrix.set(this.orthogonalProjection);
 
-            this.renderStamp = {};
+            this.renderStamp = ++nextRenderStamp;
             try {
                 backend.preRender(this.scene);
 
