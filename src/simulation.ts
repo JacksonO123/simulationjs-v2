@@ -112,6 +112,7 @@ export class Camera {
 
         return transitionValues(
             (p) => {
+                this.updated = true;
                 const x = amount[0] * p;
                 const y = amount[1] * p;
                 const z = amount[2] * p;
@@ -119,6 +120,7 @@ export class Camera {
                 vec3.add(this.pos, diff, this.pos);
             },
             () => {
+                this.updated = true;
                 vec3.add(initial, amount, this.pos);
             },
             t,
@@ -132,6 +134,7 @@ export class Camera {
 
         return transitionValues(
             (p) => {
+                this.updated = true;
                 const x = diff[0] * p;
                 const y = diff[1] * p;
                 const z = diff[2] * p;
@@ -139,6 +142,7 @@ export class Camera {
                 vec3.add(this.pos, amount, this.pos);
             },
             () => {
+                this.updated = true;
                 vec3.clone(pos, this.pos);
             },
             t,
@@ -152,13 +156,14 @@ export class Camera {
 
         return transitionValues(
             (p) => {
+                this.updated = true;
                 const x = diff[0] * p;
                 const y = diff[1] * p;
                 const z = diff[2] * p;
-                vec3.add(this.rotation, this.rotation, vector3(x, y, z));
-                this.updated = true;
+                vec3.add(this.rotation, vector3(x, y, z), this.rotation);
             },
             () => {
+                this.updated = true;
                 this.rotation = value;
             },
             t,
@@ -172,13 +177,14 @@ export class Camera {
 
         return transitionValues(
             (p) => {
+                this.updated = true;
                 const x = amount[0] * p;
                 const y = amount[1] * p;
                 const z = amount[2] * p;
                 vec3.add(this.rotation, vector3(x, y, z), this.rotation);
-                this.updated = true;
             },
             () => {
+                this.updated = true;
                 vec3.add(initial, amount, this.rotation);
             },
             t,
@@ -225,10 +231,14 @@ export class Simulation {
     private initialized = false;
     private resizeEvents: ((width: number, height: number) => void)[];
     private frameRateView: FrameRateView;
+    private transparentDepths = new WeakMap<SimulationElement3d, number>();
     private transparentElements: CachedArray<SimulationElement3d>;
     private backend: SimJsBackend;
     private camera: Camera;
     private shadersToInit: SimJSShader[];
+    private scratchBuffers = {
+        worldCenter: vector3()
+    };
 
     constructor(idOrCanvasRef: string | HTMLCanvasElement, options: SimulationOptions = {}) {
         const {
@@ -488,6 +498,8 @@ export class Simulation {
                 false
             );
 
+            this.sortTransparentElements();
+
             this.renderScene(
                 backend,
                 opaqueVertexOffset,
@@ -506,6 +518,32 @@ export class Simulation {
         requestAnimationFrame(frame);
     }
 
+    private sortTransparentElements() {
+        const queued = this.transparentElements.getArray();
+        queued.length = this.transparentElements.length;
+        if (queued.length < 2) return;
+
+        const spatial = queued.filter((obj) => obj.is3d);
+        if (spatial.length < 2) return;
+
+        const projection = this.worldProjection;
+        for (const obj of spatial) {
+            const center = obj.getWorldCenter(this.scratchBuffers.worldCenter);
+            const depth =
+                projection[3] * center[0] +
+                projection[7] * center[1] +
+                projection[11] * center[2] +
+                projection[15];
+            this.transparentDepths.set(obj, depth);
+        }
+        spatial.sort((a, b) => this.transparentDepths.get(b)! - this.transparentDepths.get(a)!);
+
+        let spatialIndex = 0;
+        for (let i = 0; i < queued.length; i++) {
+            if (queued[i].is3d) queued[i] = spatial[spatialIndex++];
+        }
+    }
+
     private renderScene(
         backend: SimJsBackend,
         startVertexCallOffset: number,
@@ -521,12 +559,7 @@ export class Simulation {
         for (let i = 0; i < numElements; i++) {
             const obj = scene[i];
 
-            if (!transparent && obj.isTransparent()) {
-                this.transparentElements.add(obj);
-                continue;
-            }
-
-            if (obj.hasChildren()) {
+            if (!transparent && obj.hasChildren()) {
                 const childObjects = obj.getChildrenInfos();
                 const [vertexDiff, indexDiff] = this.renderScene(
                     backend,
@@ -549,6 +582,10 @@ export class Simulation {
                 continue;
             }
 
+            if (!transparent && obj.isTransparent()) {
+                this.transparentElements.add(obj);
+                continue;
+            }
             const vertexCallBuffer = obj.getVertexCallBuffer();
             const indices = obj.getIndexBuffer();
 
