@@ -17,6 +17,8 @@ import { WebGLBackend } from './backends/webgl.js';
 import { WebGPUBackend } from './backends/webgpu.js';
 import { SimJSShader } from './shaders/shader.js';
 
+let nextRenderStamp = 0;
+
 const simjsFrameRateCss = `.simjs-frame-rate {
   position: absolute;
   top: 0;
@@ -248,6 +250,7 @@ export class Simulation {
     private transparentDepths = new WeakMap<SimulationElement3d, number>();
     private transparentElements: CachedArray<SimulationElement3d>;
     private backend: SimJsBackend;
+    private renderStamp: number | null = null;
     private camera: Camera;
     private shadersToInit: SimJSShader[];
     private scratchBuffers = {
@@ -454,8 +457,9 @@ export class Simulation {
     }
 
     private scheduleFrame() {
-        if (this.running && this.frame && this.frameId === null)
+        if (this.running && this.frame && this.frameId === null) {
             this.frameId = requestAnimationFrame(this.frame);
+        }
     }
 
     dispose() {
@@ -552,35 +556,40 @@ export class Simulation {
             worldProjectionMatrix.set(this.worldProjection);
             orthogonalMatrix.set(this.orthogonalProjection);
 
-            backend.preRender(this.scene);
+            this.renderStamp = ++nextRenderStamp;
+            try {
+                backend.preRender(this.scene);
 
-            this.transparentElements.reset();
+                this.transparentElements.reset();
 
-            const [opaqueVertexOffset, opaqueIndexOffset] = this.renderScene(
-                backend,
-                0,
-                0,
-                this.scene,
-                this.scene.length,
-                diff,
-                false
-            );
+                const [opaqueVertexOffset, opaqueIndexOffset] = this.renderScene(
+                    backend,
+                    0,
+                    0,
+                    this.scene,
+                    this.scene.length,
+                    diff,
+                    false
+                );
 
-            this.sortTransparentElements();
+                this.sortTransparentElements();
 
-            this.renderScene(
-                backend,
-                opaqueVertexOffset,
-                opaqueIndexOffset,
-                this.transparentElements.getArray(),
-                this.transparentElements.length,
-                diff,
-                true
-            );
+                this.renderScene(
+                    backend,
+                    opaqueVertexOffset,
+                    opaqueIndexOffset,
+                    this.transparentElements.getArray(),
+                    this.transparentElements.length,
+                    diff,
+                    true
+                );
 
-            this.camera.updateConsumed();
+                this.camera.updateConsumed();
 
-            backend.finishRender();
+                backend.finishRender();
+            } finally {
+                this.renderStamp = null;
+            }
         };
 
         this.scheduleFrame();
@@ -680,5 +689,9 @@ export class Simulation {
 
             this.setCanvasSize(width, height);
         }
+    }
+
+    getRenderStamp() {
+        return this.renderStamp;
     }
 }
