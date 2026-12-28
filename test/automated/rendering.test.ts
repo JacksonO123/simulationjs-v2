@@ -514,3 +514,80 @@ test('backends cache and independently release resources for a shared texture', 
     assert.equal(gpu.log.args('destroyTexture').length, 2);
     b.destroy();
 });
+test('one shader compiles separate modules for distinct WebGPU devices', () => {
+    const a = webgpu(),
+        b = webgpu();
+    const shader = api.defaultWebGPUShader;
+    shader.init(a.device);
+    shader.init(b.device);
+    assert.notEqual(shader.getModule(a.device), shader.getModule(b.device));
+    assert.equal(shader.getModule(a.device), shader.getModule(a.device));
+    assert.equal(a.log.args('createShaderModule').length, 1);
+});
+
+test('WebGL alternates canvases without sharing programs, attributes or instance buffers', async (t) => {
+    async function setup() {
+        const { gl, log } = webgl();
+        const { canvas } = browser(t, { webgl2: gl });
+        const sim = new Simulation(canvas, { backend: 'webgl' });
+        const backend = sim.getBackend();
+        const obj = new Instance(new Cube(vector3(), 1, 1, 1), 2);
+        sim.add(obj);
+        await backend.init(canvas);
+        const program = api.defaultWebGLShader.getShaderProgram();
+        const draw = () => backend.draw(obj, 0, obj.getVertexCallBuffer(), 0, obj.getIndexBuffer());
+        return { log, program, draw };
+    }
+
+    const a = await setup();
+    const b = await setup();
+    assert.notEqual(a.program, b.program);
+    for (const { log, program, draw } of [a, b, a]) {
+        log.clear();
+        draw();
+        assert.equal(log.args('useProgram')[0][0], program);
+        assert.ok(log.args('vertexAttribPointer').length > 0);
+        assert.ok(log.args('uniformMatrix4fv').length > 0);
+        assert.equal(log.args('linkProgram').length, 0);
+    }
+});
+
+test('WebGPU recreates object buffers on device changes and rewrites uniforms after removal', async (t) => {
+    const obj = new Instance(new Cube(vector3(1, 2, 3), 1, 1, 1), 2);
+    async function setup() {
+        const { context, gpu, log } = webgpu();
+        const { canvas } = browser(t, { webgpu: context }, gpu);
+        const sim = new Simulation(canvas, { backend: 'webgpu' });
+        const backend = sim.getBackend();
+        await backend.init(canvas);
+        backend.renderStart(canvas);
+        const draw = () => {
+            log.clear();
+            backend.preRender(sim.getScene());
+            backend.draw(obj, 0, obj.getVertexCallBuffer(), 0, obj.getIndexBuffer());
+            backend.finishRender();
+            return log
+                .args('writeBuffer')
+                .filter(([buffer]) => buffer.usage & GPUBufferUsage.UNIFORM);
+        };
+        return { sim, draw, log };
+    }
+
+    const a = await setup();
+    const b = await setup();
+    a.sim.add(obj);
+    assert.ok(a.draw().length > 0);
+    const uniform = obj.getUniformBuffer()!.getBuffer();
+    const matrices = obj.getInstanceGpuBuffer()!.getBuffer();
+    a.sim.remove(obj, true);
+    b.sim.add(obj);
+    assert.ok(b.draw().length > 0);
+    assert.notEqual(obj.getUniformBuffer()!.getBuffer(), uniform);
+    assert.notEqual(obj.getInstanceGpuBuffer()!.getBuffer(), matrices);
+    assert.ok(b.log.args('writeBuffer').some(([buffer]) => buffer.usage & GPUBufferUsage.STORAGE));
+    assert.equal(b.draw().length, 0);
+    b.sim.remove(obj);
+    b.sim.add(obj);
+    assert.ok(b.draw().length > 0);
+    assert.equal(b.log.args('createBindGroup').length, 1);
+});

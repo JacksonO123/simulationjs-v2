@@ -136,11 +136,7 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         const gl = this.gl;
         const shader = obj.getShaderOrError().as('webgl');
 
-        const shaderProgram = shader.getShaderProgram();
-        if (!shaderProgram) throw logger.error('Null shader program');
-
-        const program = shader.getShaderProgram();
-        gl.useProgram(program);
+        gl.useProgram(shader.getShaderProgram(gl));
 
         this.buffers.gpuVertexCallBuffer.ensureCapacity(
             vertexCallOffset + vertexCallBuffer.byteLength
@@ -168,7 +164,7 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
                 vertexCallBuffer
             );
         }
-        shader.setupVertexAttributes(this.buffers.gpuVertexCallBuffer, vertexCallOffset);
+        shader.setupVertexAttributes(this.buffers.gpuVertexCallBuffer, vertexCallOffset, gl);
         if (shader === defaultWebGLShader || shader === defaultWebGLVertexColorShader) {
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(
@@ -181,7 +177,7 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
                 this.getResourceForTexture(obj.getTransitionMaterial()?.getReadyTexture())
             );
         }
-        shader.writeUniformBuffers(obj);
+        shader.writeUniformBuffers(obj, gl);
 
         const indexStale =
             !cached ||

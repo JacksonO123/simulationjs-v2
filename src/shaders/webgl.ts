@@ -1,5 +1,5 @@
 import { WebGLMemoBuffer } from '../buffers/webgl.js';
-import { FLOAT_SIZE, mat4ByteLength } from '../constants.js';
+import { FLOAT_SIZE } from '../constants.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
 import { orthogonalMatrix, worldProjectionMatrix } from '../simulation.js';
@@ -36,9 +36,14 @@ type ProgramInfoLayoutToInfo<T extends ProgramInfoLayout> = {
 
 export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
     protected buffers: WebGLMemoBuffer[];
-    private shaderProgram: WebGLProgram | null = null;
-    private shaderProgramInfoLayout: T | null = null;
-    private shaderProgramInfo: ProgramInfoLayoutToInfo<T> | null = null;
+    private contexts = new WeakMap<
+        WebGL2RenderingContext,
+        {
+            layout: T;
+            info: ProgramInfoLayoutToInfo<T>;
+            buffers: WebGLMemoBuffer[];
+        }
+    >();
     private gl: WebGL2RenderingContext | null = null;
     private uniformBufferWriter: WebGLUniformBufferWriter<ProgramInfoLayoutToInfo<T>>;
     private getShaderProgramInfoFn: () => T;
@@ -65,25 +70,25 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
     }
 
     init(gl: WebGL2RenderingContext) {
-        this.gl = gl;
-
-        this.shaderProgram = this.initShaderProgram(gl, this.vertexSource, this.fragmentSource);
-        this.shaderProgramInfoLayout = this.getShaderProgramInfoFn();
-        this.shaderProgramInfo = this.programInfoLayoutToProgramInfo(
-            this.shaderProgram,
-            gl,
-            this.shaderProgramInfoLayout
-        );
-
-        for (const dec of this.bufferDeclerations) {
-            const buf = new WebGLMemoBuffer(
-                this.gl,
-                dec.target,
-                dec.usage,
-                dec.defaultCapacity ?? 0
+        let state = this.contexts.get(gl);
+        if (!state) {
+            const program = this.initShaderProgram(gl, this.vertexSource, this.fragmentSource);
+            const layout = this.getShaderProgramInfoFn();
+            const info = this.programInfoLayoutToProgramInfo(program, gl, layout);
+            const buffers = this.bufferDeclerations.map(
+                (dec) => new WebGLMemoBuffer(gl, dec.target, dec.usage, dec.defaultCapacity ?? 0)
             );
-            this.buffers.push(buf);
+            state = { layout, info, buffers };
+            this.contexts.set(gl, state);
         }
+        this.gl = gl;
+        this.buffers = state.buffers;
+    }
+
+    private contextState(gl: WebGL2RenderingContext | null) {
+        const state = gl && this.contexts.get(gl);
+        if (!state) throw logger.error('Shader program not initialized');
+        return state;
     }
 
     programInfoLayoutToProgramInfo(
@@ -151,19 +156,18 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         return shader;
     }
 
-    getShaderProgram() {
-        if (!this.shaderProgram) throw logger.error('Shader program not initialized');
-        return this.shaderProgram;
+    getShaderProgram(gl = this.gl) {
+        return this.getShaderProgramInfo(gl).program;
     }
 
-    getShaderProgramInfo() {
-        if (!this.shaderProgramInfo) throw logger.error('Shader program not initialized');
-        return this.shaderProgramInfo;
+    getShaderProgramInfo(gl = this.gl) {
+        return this.contextState(gl).info;
     }
 
-    writeUniformBuffers(obj: SimulationElement3d) {
-        if (!this.gl || !this.shaderProgramInfo) throw logger.error('Shader not initialized');
-        this.uniformBufferWriter(this.shaderProgramInfo, this.gl, obj, this.buffers);
+    writeUniformBuffers(obj: SimulationElement3d, gl = this.gl) {
+        if (!gl) throw logger.error('Shader not initialized');
+        const { info, buffers } = this.contextState(gl);
+        this.uniformBufferWriter(info, gl, obj, buffers);
     }
 
     uploadVertexData(
@@ -174,22 +178,19 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         buffer.write(vertexCallBuffer, vertexCallOffset);
     }
 
-    setupVertexAttributes(buffer: WebGLMemoBuffer, vertexCallOffset: number) {
-        if (!this.gl || !this.shaderProgramInfoLayout || !this.shaderProgramInfo) {
-            throw logger.error('Shader not initialized');
-        }
-
-        const gl = this.gl;
+    setupVertexAttributes(buffer: WebGLMemoBuffer, vertexCallOffset: number, gl = this.gl) {
+        if (!gl) throw logger.error('Shader not initialized');
+        const { info, layout } = this.contextState(gl);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer.getBuffer());
 
         const STRIDE = this.bufferLength * FLOAT_SIZE;
         let localOffset = 0;
 
-        for (let i = 0; i < this.shaderProgramInfo.attributeLocations.length; i++) {
-            const [key, loc] = this.shaderProgramInfo.attributeLocations[i];
+        for (let i = 0; i < info.attributeLocations.length; i++) {
+            const [key, loc] = info.attributeLocations[i];
             if (key === 'instanceMatrix') continue;
-            const size = this.shaderProgramInfoLayout.attributeLocations[i][key];
+            const size = layout.attributeLocations[i][key];
 
             gl.enableVertexAttribArray(loc);
             gl.vertexAttribPointer(
@@ -231,19 +232,6 @@ function defaultWebGLUniformBufferWriter(
     buffers: WebGLMemoBuffer[]
 ) {
     const projBuf = obj.is3d ? worldProjectionMatrix : orthogonalMatrix;
-    let buffer = obj.getUniformBuffer() as WebGLMemoBuffer | null;
-    if (!buffer) {
-        buffer = new WebGLMemoBuffer(
-            gl,
-            gl.ARRAY_BUFFER,
-            gl.DYNAMIC_DRAW,
-            WEBGL_DEFAULT_SHADER_UNIFORM_BUFFER_SIZE
-        );
-        obj.setUniformBuffer(buffer);
-    } else {
-        buffer.as('webgl');
-    }
-
     gl.uniformMatrix4fv(programInfo.uniformLocations[0][1], false, projBuf);
 
     const modelMatrix = obj.getModelMatrix();
@@ -333,8 +321,6 @@ void main() {
     outColor = mix(texture(surface, vFragUV), texture(destination, vFragUV), materialMix) * vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
 }
 `;
-
-const WEBGL_DEFAULT_SHADER_UNIFORM_BUFFER_SIZE = mat4ByteLength * 2;
 
 export const defaultWebGLShader = new SimJSWebGLShader(
     defaultWebGLVertexShader,
