@@ -118,7 +118,7 @@ const defaultWebGPUUniformBufferWriter: WebGPUUniformBufferWriter = (device, el)
         let instanceBuffer = instance.getInstanceGpuBuffer();
         if (!(instanceBuffer instanceof WebGPUMemoBuffer) || !instanceBuffer.belongsTo(device)) {
             instanceBuffer?.destroy();
-            instanceBuffer = new WebGPUMemoBuffer(device, defaultInfos[0].usage, 64);
+            instanceBuffer = new WebGPUMemoBuffer(device, defaultInfos[0].usage, mat4ByteLength);
             instance.setInstanceGpuBuffer(instanceBuffer);
         }
         instance.uploadInstanceMatrices(instanceBuffer);

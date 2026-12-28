@@ -1776,9 +1776,8 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     private baseMat: Mat4;
     private dirtyMatrixStart = Infinity;
     private dirtyMatrixEnd = 0;
-    private uploadedMatrixBytes = 0;
-    private externallyMutableMatrices = false;
-    private uploadedMatrices = new Float32Array(0);
+    private uploadedGeneration = -1;
+    private matrixSnapshot: Float32Array | null = null;
     private maxInstances: number;
     isInstance = true;
     private ownAppearance = false;
@@ -1800,7 +1799,7 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     }
 
     setInstanceCount(numInstances: number, forceResizeBuffer = false) {
-        if (numInstances < 0) {
+        if (!Number.isInteger(numInstances) || numInstances < 0) {
             throw logger.error(
                 numInstances < 0
                     ? 'Num instances is less than 0'
@@ -1814,6 +1813,8 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
             const capacity = Math.max(1, numInstances);
             const replacement = new Float32Array(capacity * matrixLength);
             replacement.set(this.matrixBuffer.subarray(0, retained * matrixLength));
+            this.trackMatrixEdits(retained);
+            this.matrixSnapshot = null;
             this.matrixBuffer = replacement;
             this.maxInstances = capacity;
         }
@@ -1831,14 +1832,16 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     }
 
     setInstance(instance: number, transformation: Mat4) {
-        if (instance >= this.instanceMatrix.length || instance < 0) {
+        if (!Number.isInteger(instance) || instance >= this.instanceMatrix.length || instance < 0) {
             return;
         }
 
+        this.instanceMatrix[instance] = transformation;
+        const offset = instance * this.baseMat.length;
+        if (transformation.every((value, i) => value === this.matrixBuffer[offset + i])) return;
         this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, instance);
         this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, instance + 1);
-        this.instanceMatrix[instance] = transformation;
-        this.matrixBuffer.set(transformation, instance * this.baseMat.length);
+        this.matrixBuffer.set(transformation, offset);
     }
 
     getInstanceGpuBuffer() {
@@ -1847,7 +1850,7 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
 
     setInstanceGpuBuffer(buffer: MemoBuffer) {
         this.instanceGpuBuffer = buffer;
-        this.uploadedMatrixBytes = 0;
+        this.uploadedGeneration = -1;
     }
 
     delete() {
@@ -1856,49 +1859,37 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
         super.delete();
     }
 
+    private trackMatrixEdits(count: number) {
+        if (!this.matrixSnapshot) return;
+        const size = this.baseMat.length;
+        for (let i = 0; i < count * size; i++) {
+            if (this.matrixBuffer[i] === this.matrixSnapshot[i]) continue;
+            const matrix = Math.floor(i / size);
+            this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, matrix);
+            this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, matrix + 1);
+        }
+    }
+
     uploadInstanceMatrices(buffer: MemoBuffer) {
         const count = this.getInstanceCount();
-        const bytes = count * mat4ByteLength;
-        const numFloatsInMat = 16;
-
-        if (bytes > this.uploadedMatrixBytes) {
-            const generation = buffer.getGeneration();
-            buffer.ensureCapacity(bytes);
-            if (buffer.getGeneration() !== generation || this.uploadedMatrixBytes === 0) {
-                this.dirtyMatrixStart = 0;
-                this.dirtyMatrixEnd = count;
-            }
-            this.uploadedMatrixBytes = bytes;
+        buffer.ensureCapacity(count * mat4ByteLength);
+        if (buffer.getGeneration() !== this.uploadedGeneration) {
+            this.dirtyMatrixStart = 0;
+            this.dirtyMatrixEnd = count;
+        } else {
+            this.trackMatrixEdits(count);
         }
 
-        if (this.externallyMutableMatrices) {
-            if (this.uploadedMatrices.length < count * numFloatsInMat) {
-                this.uploadedMatrices = new Float32Array(count * numFloatsInMat);
-                this.dirtyMatrixStart = 0;
-                this.dirtyMatrixEnd = count;
-            }
-
-            for (let i = 0; i < count * numFloatsInMat; i++) {
-                if (this.matrixBuffer[i] === this.uploadedMatrices[i]) continue;
-                const matrix = Math.floor(i / numFloatsInMat);
-                this.dirtyMatrixStart = Math.min(this.dirtyMatrixStart, matrix);
-                this.dirtyMatrixEnd = Math.max(this.dirtyMatrixEnd, matrix + 1);
-            }
-        }
-
+        const first = this.dirtyMatrixStart;
         const end = Math.min(count, this.dirtyMatrixEnd);
-        if (this.dirtyMatrixStart < end) {
-            const first = this.dirtyMatrixStart;
-            const changed = this.matrixBuffer.subarray(
-                first * numFloatsInMat,
-                end * numFloatsInMat
-            );
-            buffer.write(changed, first * 64);
-            if (this.externallyMutableMatrices) {
-                this.uploadedMatrices.set(changed, first * numFloatsInMat);
-            }
+        if (first < end) {
+            const offset = first * this.baseMat.length;
+            const changed = this.matrixBuffer.subarray(offset, end * this.baseMat.length);
+            buffer.write(changed, first * mat4ByteLength);
+            this.matrixSnapshot?.set(changed, offset);
         }
 
+        this.uploadedGeneration = buffer.getGeneration();
         this.dirtyMatrixStart = Infinity;
         this.dirtyMatrixEnd = 0;
     }
@@ -1912,7 +1903,7 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
     }
 
     getInstanceBuffer() {
-        this.externallyMutableMatrices = true;
+        this.matrixSnapshot ??= this.matrixBuffer.slice();
         return this.matrixBuffer;
     }
 
