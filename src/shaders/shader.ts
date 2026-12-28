@@ -52,6 +52,8 @@ export abstract class SimJSShader {
     }
 }
 
+export const vertexUVOffset = 7; // xyz followed by rgba color position
+
 export const defaultVertexBufferWriter: VertexBufferWriter = (
     el,
     buffer,
@@ -73,8 +75,8 @@ export const defaultVertexBufferWriter: VertexBufferWriter = (
     buffer[offset + 5] = vertexColor.b / 255;
     buffer[offset + 6] = vertexColor.a;
     const uv = packedUV ?? geometry.getUV(vertexIndex);
-    buffer[offset + 7] = uv?.[0] ?? 0;
-    buffer[offset + 8] = uv?.[1] ?? 0;
+    buffer[offset + vertexUVOffset] = uv?.[0] ?? 0;
+    buffer[offset + vertexUVOffset + 1] = uv?.[1] ?? 0;
     buffer[offset + 9] = el.isInstanced || el.isInstance ? 1 : 0;
 };
 

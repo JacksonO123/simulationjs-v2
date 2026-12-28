@@ -148,51 +148,53 @@ export class Vertex {
 }
 
 /**
- * @param onFrame - called every frame until the animation is finished
+ * @param onFrame - receives the eased delta, raw time, and eased progress before this frame
  * @param adjustment - called after animation is finished (called immediately when t = 0)
- * @param t - animation time (seconds)
- * @returns {Promise<void>}
+ * @param transitionLength - animation time in seconds
  */
 export function transitionValues(
-    onFrame: (deltaT: number, t: number, total: number) => void,
+    onFrame: (deltaT: number, t: number, previousProgress: number) => void,
     adjustment: () => void,
     transitionLength: number,
-    func?: (n: number) => number
+    func: (n: number) => number = linearStep
 ): Promise<void> {
-    return new Promise((resolve) => {
-        if (transitionLength == 0) {
+    return new Promise((resolve, reject) => {
+        if (!Number.isFinite(transitionLength) || transitionLength < 0) {
+            throw new RangeError('Invalid animation duration');
+        }
+
+        if (transitionLength === 0) {
             adjustment();
             resolve();
-        } else {
-            let prevPercent = 0;
-            let prevTime = Date.now();
-            let totalTime = 0;
+            return;
+        }
 
-            const step = (t: number, f: (n: number) => number) => {
-                const newT = f(t);
-                const deltaT = newT - prevPercent;
+        const start = Date.now();
+        const duration = transitionLength * 1000;
+        let previousProgress = 0;
 
-                totalTime += deltaT;
-                onFrame(deltaT, t, totalTime);
-                prevPercent = newT;
+        const step = (time: number) => {
+            try {
+                const progress = func(time);
+                onFrame(progress - previousProgress, time, previousProgress);
+                previousProgress = progress;
 
-                const now = Date.now();
-                let diff = now - prevTime;
-                diff = diff === 0 ? 1 : diff;
-
-                const fpsScale = 1 / diff;
-                const inc = 1 / (1000 * fpsScale * transitionLength);
-                prevTime = now;
-
-                if (t < 1) {
-                    window.requestAnimationFrame(() => step(t + inc, f));
-                } else {
+                if (time === 1) {
                     adjustment();
                     resolve();
+                    return;
                 }
-            };
-            step(0, func ? func : linearStep);
-        }
+
+                window.requestAnimationFrame(() => {
+                    const elapsed = Date.now() - start;
+                    step(Math.min(1, Math.max(0, elapsed / duration)));
+                });
+            } catch (error) {
+                reject(error);
+            }
+        };
+
+        step(0);
     });
 }
 

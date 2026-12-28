@@ -368,13 +368,13 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
     protected wireframeOrder = [0, 1, 2, 3, 0, 2, 6, 5, 1, 6, 7, 4, 5, 7, 3, 4, 0, 5, 6, 3];
     // oxfmt-ignore
     protected triangleOrder = [
-    0, 1, 2, 2, 3 ,0,
-    6, 5, 4, 7, 6, 4,
-    4, 1, 0, 1, 4, 5,
-    2, 1, 5, 5, 6, 2,
-    0, 3, 4, 7, 4, 3,
-    3, 6, 7, 6, 3, 2
-  ];
+        0, 1, 2, 2, 3 ,0,
+        6, 5, 4, 7, 6, 4,
+        4, 1, 0, 1, 4, 5,
+        2, 1, 5, 5, 6, 2,
+        0, 3, 4, 7, 4, 3,
+        3, 6, 7, 6, 3, 2
+    ];
 
     private static readonly faceUVs = [vector2(0, 1), vector2(1, 1), vector2(1, 0), vector2(0, 0)];
     private static readonly textureLayout: TextureLayout = {
@@ -595,7 +595,12 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
     }
 
     updatePoint(pointIndex: number, newPoint: SplinePoint2d) {
-        if (pointIndex < 0 && pointIndex >= this.params.points.length) return;
+        if (
+            !Number.isInteger(pointIndex) ||
+            pointIndex < 0 ||
+            pointIndex >= this.params.points.length
+        )
+            return;
 
         const start = newPoint.getStart();
         const end = newPoint.getEnd();
@@ -670,53 +675,31 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
         const verticesTop: Vector3[] = [];
         const verticesBottom: Vector3[] = [];
 
+        const { curves, distance, interpolateStart, interpolateLimit } = this.params;
+        const startDistance = interpolateStart * distance;
+        const endDistance = interpolateLimit * distance;
         let currentDistance = 0;
-        let interpolationStarted = false;
 
-        outer: for (let i = 0; i < this.params.curves.length; i++) {
-            const detail = this.params.curves[i].getDetail() ?? this.params.detail;
-            const step = 1 / detail;
+        for (let i = 0; i < curves.length; i++) {
+            const curve = curves[i];
+            const length = curve.getLength();
+            const curveStart = currentDistance;
+            currentDistance += length;
+            if (curveStart > endDistance) break;
 
-            const distanceRatio = currentDistance / this.params.distance;
-            if (distanceRatio > this.params.interpolateLimit) break;
+            if (i > 0) this.params.curveVertexIndices.push(verticesTop.length);
+            if (length === 0 || currentDistance < startDistance) continue;
 
-            const curveLength = this.params.curves[i].getLength();
-            currentDistance += curveLength;
-            const sectionRatio = curveLength / this.params.distance;
+            const start = Math.max(0, (startDistance - curveStart) / length);
+            const end = Math.min(1, (endDistance - curveStart) / length);
+            if (start > end) continue;
 
-            let curveVertexIndexSet = i === 0;
+            const detail = Math.max(1, Math.ceil(curve.getDetail() ?? this.params.detail));
+            if (!Number.isSafeInteger(detail)) throw new RangeError('Invalid spline detail');
 
-            for (let j = 0; j < detail + 1; j++) {
-                let currentInterpolation = step * j;
-                let atLimit = false;
-
-                if (step * j * sectionRatio + distanceRatio > this.params.interpolateLimit) {
-                    atLimit = true;
-                    currentInterpolation =
-                        (this.params.interpolateLimit - distanceRatio) / sectionRatio;
-                }
-
-                if (
-                    currentInterpolation * sectionRatio + distanceRatio <
-                    this.params.interpolateStart
-                ) {
-                    continue;
-                }
-
-                if (!interpolationStarted) {
-                    interpolationStarted = true;
-                    currentInterpolation =
-                        (this.params.interpolateStart - distanceRatio) / sectionRatio;
-                    j--;
-                }
-
-                if (!curveVertexIndexSet) {
-                    this.params.curveVertexIndices.push(verticesTop.length);
-                    curveVertexIndexSet = true;
-                }
-
-                const [point2d, slope] =
-                    this.params.curves[i].interpolateSlope(currentInterpolation);
+            for (let j = Math.floor(start * detail); j <= Math.ceil(end * detail); j++) {
+                const currentInterpolation = Math.max(start, Math.min(end, j / detail));
+                const [point2d, slope] = curve.interpolateSlope(currentInterpolation);
                 const point = vector3FromVector2(point2d);
 
                 const normal = vector2(-slope[1], slope[0]);
@@ -729,15 +712,11 @@ export class Spline2dGeometry extends Geometry<Spline2dGeometryParams> {
                 verticesTop.push(vertTop);
 
                 const vertBottom = vector3(point[0] - normal[0], point[1] - normal[1]);
-                verticesBottom.unshift(vertBottom);
-
-                if (atLimit) {
-                    break outer;
-                }
+                verticesBottom.push(vertBottom);
             }
         }
 
-        this.vertices = verticesTop.concat(verticesBottom);
+        this.vertices = verticesTop.concat(verticesBottom.reverse());
         this.triangulate();
     }
 }
