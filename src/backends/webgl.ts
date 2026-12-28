@@ -54,7 +54,6 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
             )
         };
 
-        this.gl.viewport(0, 0, canvas.width, canvas.height);
         const clearColor = this.clearColor.toObject();
         this.gl.clearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
         this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
@@ -72,10 +71,11 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         return this.gl;
     }
 
-    renderStart(_canvas: HTMLCanvasElement) {
+    renderStart(canvas: HTMLCanvasElement) {
         if (!this.gl) throw logger.error('Invalid render start state');
         const gl = this.gl;
 
+        gl.viewport(0, 0, canvas.width, canvas.height);
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LESS);
 

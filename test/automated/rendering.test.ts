@@ -142,8 +142,7 @@ test('WebGL frame draws opaque children first, uses byte offsets and resumes aft
     const custom = makeWebGLShader();
     opaque.setShader(custom);
     sim.setBackground(color(0, 255, 0, 0.5));
-    sim.start();
-    await Promise.resolve();
+    await sim.start();
     assert.equal(backend.getContextOrError(), gl);
     assert.equal(log.args('linkProgram').length, 3);
     assert.equal(styles.length, 1);
@@ -173,7 +172,7 @@ test('WebGL frame draws opaque children first, uses byte offsets and resumes aft
     assert.equal(clock.pending(), 0);
     await clock.step();
     assert.equal(log.args('drawElementsInstanced').length, 3);
-    sim.start();
+    await sim.start();
     sim.setCanvasSize(210, 100);
     await clock.step();
     assert.equal(log.args('drawElementsInstanced').length, 6);
@@ -243,14 +242,14 @@ test('WebGPU initializes, renders indexed instances, reuses uploads and refreshe
     copies.setInstance(1, mat4.translation(vector3(2)));
     sim.add(copies);
     sim.add(square);
-    const init = t.mock.method(backend, 'init');
-    sim.start();
-    await init.mock.calls[0].result;
+    await sim.start();
+    near(sim.getCamera().getScreenSize(), [640, 400]);
     assert.equal(backend.getDeviceOrError(), device);
     assert.deepEqual(log.args('configure'), [
         [{ device, format: 'bgra8unorm', alphaMode: 'opaque' }]
     ]);
     await clock.step();
+    assert.equal(log.args('destroyTexture').length, 0);
     assert.deepEqual(log.args('drawIndexed'), [
         [4, 1],
         [36, 2]
@@ -469,8 +468,7 @@ test('WebGL uploads resized positions after the first draw', async (t) => {
     const sim = new Simulation(canvas, { backend: 'webgl' });
     const square = new Square(vector2(), 4, 6);
     sim.add(square);
-    sim.start();
-    await Promise.resolve();
+    await sim.start();
     await clock.step();
     const vertexWrites = () =>
         log.args('bufferSubData').filter(([target]) => target === gl.ARRAY_BUFFER);
@@ -606,8 +604,7 @@ test('transparent planes sort by geometry depth when their origins coincide', as
     sim.add(farPlane);
     sim.add(nearPlane);
     const draw = t.mock.method(sim.getBackend(), 'draw', () => {});
-    sim.start();
-    await Promise.resolve();
+    await sim.start();
     await clock.step();
     assert.deepEqual(
         draw.mock.calls.map((c) => c.arguments[0]),
@@ -638,8 +635,7 @@ test('nested drawables keep opaque children first and transparent 2D slots stabl
     parent.add(opaque);
     sim.add(parent);
     const draw = t.mock.method(sim.getBackend(), 'draw', () => {});
-    sim.start();
-    await Promise.resolve();
+    await sim.start();
     await clock.step();
     assert.deepEqual(
         draw.mock.calls.map((c) => c.arguments[0]),
@@ -666,8 +662,7 @@ test('transparent 3D siblings swap draw order when the camera turns around', asy
     sim.add(b);
     sim.add(a);
     const draw = t.mock.method(sim.getBackend(), 'draw', () => {});
-    sim.start();
-    await Promise.resolve();
+    await sim.start();
     await clock.step();
     assert.deepEqual(
         draw.mock.calls.map((c) => c.arguments[0]),
@@ -767,4 +762,80 @@ test('texture-only material animation preserves packed vertices between frames',
     tile.getVertexCallBuffer();
     assert.equal(tile.getVertexCacheVersion(), version);
     assert.equal(tile.getMaterial().getTexture(), material.getTexture());
+});
+
+test('concurrent starts share a failure and a later start retries', async (t) => {
+    installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const backend = sim.getBackend();
+    const original = backend.init.bind(backend);
+    let calls = 0;
+    backend.init = async (canvas) => {
+        if (++calls === 1) throw new Error('startup probe');
+        await original(canvas);
+    };
+    const first = sim.start();
+    assert.equal(sim.start(), first);
+    await assert.rejects(first, /startup probe/);
+    await sim.start();
+    assert.equal(calls, 2);
+    sim.stop();
+});
+
+test('stopping during startup keeps the resized simulation ready for a single resume', async (t) => {
+    const clock = installClock(t);
+    const { gl, log } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const init = t.mock.method(sim.getBackend(), 'init');
+    const startup = sim.start();
+    assert.equal(sim.start(), startup);
+    sim.stop();
+    sim.setCanvasSize(210, 100);
+    await startup;
+    assert.equal(clock.pending(), 0);
+    near(sim.getCamera().getScreenSize(), [420, 200]);
+    assert.deepEqual(log.args('viewport'), [[0, 0, 420, 200]]);
+    await Promise.all([sim.start(), sim.start()]);
+    assert.equal(init.mock.callCount(), 1);
+    assert.equal(clock.pending(), 1);
+    sim.dispose();
+});
+
+test('disposing during startup rejects every caller and releases resources once', async (t) => {
+    const clock = installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const destroy = t.mock.method(sim.getBackend(), 'destroy');
+    const startup = sim.start();
+    assert.equal(sim.start(), startup);
+    sim.dispose();
+    await assert.rejects(startup, /disposed during startup/);
+    await assert.rejects(sim.start(), /disposed/);
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(clock.pending(), 0);
+});
+
+test('shader initialization retries once per queued shader after startup fails', async (t) => {
+    const clock = installClock(t);
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const shader = makeWebGLShader();
+    const init = t.mock.method(shader, 'init');
+    init.mock.mockImplementationOnce(() => {
+        throw new Error('shader failed');
+    });
+    sim.preInitShader(shader);
+    sim.scheduleShaderInit(shader);
+    await assert.rejects(sim.start(), /shader failed/);
+    assert.equal(clock.pending(), 0);
+    assert.equal(sim.getBackend().isInitialized(), false);
+    await sim.start();
+    assert.equal(init.mock.callCount(), 2);
+    assert.equal(clock.pending(), 1);
+    sim.dispose();
 });
