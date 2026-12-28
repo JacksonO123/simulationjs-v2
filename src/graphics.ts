@@ -121,6 +121,7 @@ export abstract class SimulationElement3d {
 
     delete() {
         this.uniformBuffer?.destroy();
+        this.uniformBuffer = null;
         this.sim = null;
 
         for (let i = 0; i < this.children.length; i++) {

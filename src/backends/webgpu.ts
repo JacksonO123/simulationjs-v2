@@ -23,6 +23,7 @@ export class WebGPUBackend extends SimJsBackend<{
     view: GPUTextureView;
     sampler: GPUSampler;
 }> {
+    private initGeneration = 0;
     private device: GPUDevice | null = null;
     private ctx: GPUCanvasContext | null = null;
     private renderPassDescriptor: GPURenderPassDescriptor | null = null;
@@ -37,7 +38,7 @@ export class WebGPUBackend extends SimJsBackend<{
     private canvasTextureViewTexture: GPUTexture | null = null;
     private vertexRanges = new BufferRanges();
     private indexRanges = new BufferRanges();
-    private drawCache = new Map<
+    private drawCache = new WeakMap<
         SimulationElement3d,
         {
             vertexOwnerId: number;
@@ -72,13 +73,21 @@ export class WebGPUBackend extends SimJsBackend<{
     }
 
     async init(canvas: HTMLCanvasElement) {
+        const generation = ++this.initGeneration;
         const adapter = await navigator.gpu.requestAdapter();
+        if (generation !== this.initGeneration) return;
         if (!adapter) throw logger.error('Adapter is null');
 
-        this.ctx = canvas.getContext('webgpu');
-        if (!this.ctx) throw logger.error('Context is null');
+        const context = canvas.getContext('webgpu');
+        if (!context) throw logger.error('Context is null');
 
-        this.device = await adapter.requestDevice();
+        const device = await adapter.requestDevice();
+        if (generation !== this.initGeneration) {
+            device.destroy();
+            return;
+        }
+        this.device = device;
+        this.ctx = context;
 
         const presentationFormat = navigator.gpu.getPreferredCanvasFormat();
 
@@ -164,12 +173,27 @@ export class WebGPUBackend extends SimJsBackend<{
     }
 
     destroy() {
+        this.initGeneration++;
         this.releaseTextureResources();
-        this.device?.destroy();
         this.multisampleTexture?.destroy();
         this.depthTexture?.destroy();
         this.buffers?.gpuVertexCallBuffer.destroy();
         this.buffers?.gpuIndexBuffer.destroy();
+        this.ctx?.unconfigure();
+        this.device?.destroy();
+        this.device = null;
+        this.ctx = null;
+        this.buffers = null;
+        this.multisampleTexture = null;
+        this.depthTexture = null;
+        this.renderPassDescriptor = null;
+        this.passEncoder = null;
+        this.commandEncoder = null;
+        this.currentTexture = null;
+        this.multisampleView = null;
+        this.multisampleViewTexture = null;
+        this.canvasTextureView = null;
+        this.canvasTextureViewTexture = null;
     }
 
     updateTextures(screenSize: Vector2) {
@@ -177,6 +201,8 @@ export class WebGPUBackend extends SimJsBackend<{
             throw logger.error('Invalid update texture state');
         }
 
+        this.multisampleTexture?.destroy();
+        this.depthTexture?.destroy();
         this.multisampleTexture = buildMultisampleTexture(
             this.device,
             this.ctx,
