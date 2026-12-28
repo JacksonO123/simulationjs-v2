@@ -161,27 +161,32 @@ export class WebGPUBackend extends SimJsBackend<{
                 GPUTextureUsage.COPY_DST |
                 (data.source instanceof Uint8Array ? 0 : GPUTextureUsage.RENDER_ATTACHMENT)
         });
-        if (data.source instanceof Uint8Array) {
-            device.queue.writeTexture(
-                { texture },
-                data.source,
-                { bytesPerRow: data.width * 4 },
-                size
-            );
-        } else {
-            device.queue.copyExternalImageToTexture({ source: data.source }, { texture }, size);
+        try {
+            if (data.source instanceof Uint8Array) {
+                device.queue.writeTexture(
+                    { texture },
+                    data.source,
+                    { bytesPerRow: data.width * 4 },
+                    size
+                );
+            } else {
+                device.queue.copyExternalImageToTexture({ source: data.source }, { texture }, size);
+            }
+            const addressMode = data.repeat ? 'repeat' : 'clamp-to-edge';
+            const sampler = device.createSampler({
+                minFilter: data.filter,
+                magFilter: data.filter,
+                addressModeU: addressMode,
+                addressModeV: addressMode
+            });
+            return {
+                resource: { texture, view: texture.createView(), sampler },
+                destroy: () => texture.destroy()
+            };
+        } catch (error) {
+            texture.destroy();
+            throw error;
         }
-        const addressMode = data.repeat ? 'repeat' : 'clamp-to-edge';
-        const sampler = device.createSampler({
-            minFilter: data.filter,
-            magFilter: data.filter,
-            addressModeU: addressMode,
-            addressModeV: addressMode
-        });
-        return {
-            resource: { texture, view: texture.createView(), sampler },
-            destroy: () => texture.destroy()
-        };
     }
 
     destroy() {

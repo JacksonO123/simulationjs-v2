@@ -142,12 +142,21 @@ async function run() {
         ctx.fillStyle = '#00ff00';
         ctx.fillRect(0, 0, 1, 1);
         const loading = new Texture(image.toDataURL(), { alpha: 'opaque' });
+        ctx.clearRect(0, 0, 1, 1);
+        const automatic = new Texture(image.toDataURL());
         const blend = await rectangle(sim, 4, 0, 8, 4, -1, [255, 255, 255, 255]);
         blend.setTexture(loading, { whileLoading: 'hidden' });
         if (!blend.getMaterial().hidesWhileLoading()) throw new Error('Expected hidden fallback');
         const red = Texture.from(new ImageData(new Uint8ClampedArray([255, 0, 0, 255]), 1, 1));
         blend.setTexture(red);
-        await loading.getPromise();
+        await Promise.all([loading.getPromise(), automatic.getPromise()]);
+        if (
+            !automatic.isTransparent() ||
+            !(automatic.getUploadData().source instanceof Uint8Array)
+        ) {
+            throw new Error('Automatic alpha detection missed a transparent pixel');
+        }
+        automatic.dispose();
         if (blend.getMaterial().getTexture() !== red) throw new Error('Late load replaced texture');
         const target = new BasicMaterial(color(255, 255, 255));
         target.setTexture(loading);
