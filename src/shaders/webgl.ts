@@ -1,5 +1,5 @@
 import { WebGLMemoBuffer } from '../buffers/webgl.js';
-import { FLOAT_SIZE } from '../constants.js';
+import { FLOAT_SIZE, mat4ByteLength } from '../constants.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
 import { orthogonalMatrix, worldProjectionMatrix } from '../simulation.js';
@@ -228,7 +228,7 @@ function defaultWebGLUniformBufferWriter(
     programInfo: ProgramInfoLayoutToInfo<WebGLDefaultShaderProgramInfo>,
     gl: WebGL2RenderingContext,
     obj: SimulationElement3d,
-    buffers: WebGLMemoBuffer[]
+    _buffers: WebGLMemoBuffer[]
 ) {
     const projBuf = obj.is3d ? worldProjectionMatrix : orthogonalMatrix;
     gl.uniformMatrix4fv(programInfo.uniformLocations[0][1], false, projBuf);
@@ -243,22 +243,26 @@ function defaultWebGLUniformBufferWriter(
     gl.uniform1f(programInfo.uniformLocations[5][1], obj.getMaterialMix());
 
     if (obj.isInstance) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, null);
-        const instanceBuffer = (obj as Instance<SimulationElement3d>).getInstanceBuffer();
-        buffers[0].write(instanceBuffer);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0].getBuffer());
         const instanceMatrixEntry = programInfo.attributeLocations.find(
             ([key]) => key === 'instanceMatrix'
         );
         const mat4BaseLoc = instanceMatrixEntry ? instanceMatrixEntry[1] : -1;
-        const mat4Stride = 64;
+        if (mat4BaseLoc < 0) return;
+        const instance = obj as Instance<SimulationElement3d>;
+        let buffer = instance.getInstanceGpuBuffer();
+        if (!(buffer instanceof WebGLMemoBuffer) || !buffer.belongsTo(gl)) {
+            buffer?.destroy();
+            buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, mat4ByteLength);
+            instance.setInstanceGpuBuffer(buffer);
+        }
+        instance.uploadInstanceMatrices(buffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer.getBuffer());
         for (let i = 0; i < 4; i++) {
             const loc = mat4BaseLoc + i;
             const offset = i * 4 * FLOAT_SIZE;
 
             gl.enableVertexAttribArray(loc);
-            gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, mat4Stride, offset);
+            gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, mat4ByteLength, offset);
             gl.vertexAttribDivisor(loc, 1);
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -324,13 +328,7 @@ void main() {
 export const defaultWebGLShader = new SimJSWebGLShader(
     defaultWebGLVertexShader,
     defaultWebGLFragmentShader,
-    [
-        {
-            target: WebGL2RenderingContext.ARRAY_BUFFER,
-            usage: WebGL2RenderingContext.DYNAMIC_DRAW,
-            defaultCapacity: 64
-        }
-    ],
+    [],
     defaultWebGLUniformBufferWriter,
     defaultVertexBufferWriter,
     () => ({
@@ -355,13 +353,7 @@ export const defaultWebGLShader = new SimJSWebGLShader(
 export const defaultWebGLVertexColorShader = new SimJSWebGLShader(
     defaultWebGLVertexShader,
     defaultWebGLFragmentShader,
-    [
-        {
-            target: WebGL2RenderingContext.ARRAY_BUFFER,
-            usage: WebGL2RenderingContext.DYNAMIC_DRAW,
-            defaultCapacity: 64
-        }
-    ],
+    [],
     defaultWebGLUniformBufferWriter,
     defaultVertexColorBufferWriter,
     () => ({

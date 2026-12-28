@@ -16,6 +16,10 @@ export class WebGLMemoBuffer extends MemoBuffer {
         this.usage = usage;
     }
 
+    belongsTo(gl: WebGL2RenderingContext) {
+        return this.gl === gl;
+    }
+
     allocBuffer() {
         const gl = this.gl;
 

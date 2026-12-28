@@ -291,6 +291,7 @@ test('WebGPU initializes, renders indexed instances, reuses uploads and refreshe
 
     log.clear();
     await clock.step();
+    assert.equal(uploads(GPUBufferUsage.STORAGE).length, 0);
     assert.equal(uploads(GPUBufferUsage.VERTEX).length, 0);
     assert.equal(uploads(GPUBufferUsage.INDEX).length, 0);
     assert.equal(uploads(GPUBufferUsage.UNIFORM).length, 0);
