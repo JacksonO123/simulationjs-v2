@@ -304,3 +304,53 @@ test('growing instance count keeps existing transforms in the upload buffer', ()
     copies.setInstanceCount(33);
     near(copies.getInstanceBuffer().subarray(0, 16), transform);
 });
+
+test('vertex color mode controls packed colors and transparency together', (t) => {
+    const { sim, gl } = scene(t);
+    const tile = new Square(vector2(), 4, 4, color(255, 0, 0));
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    const material = tile.getMaterial();
+    material.setVertexColors([color(0, 255, 0, 0.5)]);
+    const rgba = () => tile.getVertexCallBuffer().subarray(3, 7);
+
+    for (const enabled of [true, false, true]) {
+        material.setHasVertexColors(enabled);
+        near(rgba(), enabled ? [0, 1, 0, 0.5] : [1, 0, 0, 1]);
+        assert.equal(tile.isTransparent(), enabled);
+        const version = tile.getVertexCacheVersion();
+        rgba();
+        assert.equal(tile.getVertexCacheVersion(), version);
+    }
+});
+
+test('transparency uses fallback alpha only for missing corner colors', (t) => {
+    const { sim, gl } = scene(t);
+    const tile = new Square(vector2(), 4, 4, color(255, 0, 0, 0.5));
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    const material = tile.getMaterial();
+    material.setHasVertexColors(true);
+    material.setVertexColors([color(), color(), color()]);
+    assert.equal(tile.isTransparent(), true);
+    const alphaAt = (i: number) =>
+        tile.getVertexCallBuffer()[i * tile.getShaderOrError().getBufferLength() + 6];
+    assert.equal(alphaAt(3), 0.5);
+    material.addVertexColor(color());
+    tile.setSubdivisions(1);
+    assert.equal(tile.isTransparent(), false);
+    assert.equal(alphaAt(7), 1);
+});
+
+test('material setters and explicit in-place edits invalidate the vertex cache', (t) => {
+    const { sim, gl } = scene(t);
+    const tile = new Square(vector2(), 4, 4, color(255, 0, 0));
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    assert.equal(tile.getVertexCallBuffer()[3], 1);
+    tile.getMaterial().setColor(color(0, 255, 0));
+    assert.equal(tile.getVertexCallBuffer()[3], 0);
+    tile.getColor().b = 255;
+    tile.getMaterial().touchColors();
+    assert.equal(tile.getVertexCallBuffer()[5], 1);
+});

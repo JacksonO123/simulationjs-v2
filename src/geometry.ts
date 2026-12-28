@@ -100,6 +100,10 @@ export abstract class Geometry<T extends EmptyParams> {
         return this.uvs[index];
     }
 
+    getOriginalVertexCount() {
+        return this.edgePositions ? this.originalVertexCount : this.vertices.length;
+    }
+
     getVertexColor(index: number, colors: Color[], fallback: Color) {
         const position = this.edgePositions?.[index] ?? index;
         const start = Math.floor(position);

@@ -4,8 +4,20 @@ import { Color, color } from './utils.js';
 export type TextureAssignment = { whileLoading?: 'hidden' | 'material' };
 
 export class Material {
+    private colorRevision = 0;
     private texture: Texture | null = null;
     private whileLoading: 'material' | 'hidden' = 'material';
+    protected color: Color;
+    protected vertexColors: Color[];
+    protected isVertexColors: boolean;
+
+    touchColors() {
+        this.colorRevision++;
+    }
+
+    getColorRevision() {
+        return this.colorRevision;
+    }
 
     setTexture(texture: Texture | null, options: TextureAssignment = {}) {
         this.texture = texture;
@@ -15,16 +27,14 @@ export class Material {
     getTexture() {
         return this.texture;
     }
+
     getReadyTexture() {
         return this.texture?.isReady() ? this.texture : null;
     }
+
     hidesWhileLoading() {
         return this.whileLoading === 'hidden' && this.texture !== null && !this.texture.isReady();
     }
-
-    protected color: Color;
-    protected vertexColors: Color[];
-    protected isVertexColors: boolean;
 
     constructor() {
         this.color = color();
@@ -37,6 +47,7 @@ export class Material {
     }
 
     setHasVertexColors(hasColors: boolean) {
+        this.touchColors();
         this.isVertexColors = hasColors;
     }
 
@@ -49,27 +60,28 @@ export class Material {
     }
 
     addVertexColor(color: Color) {
+        this.touchColors();
         this.vertexColors.push(color);
     }
 
     setVertexColors(colors: Color[]) {
+        this.touchColors();
         this.vertexColors = colors;
     }
 
-    isTransparent() {
+    isTransparent(vertexCount = this.vertexColors.length) {
         if (this.texture?.isTransparent()) return true;
-        if (this.isVertexColors) {
-            for (let i = 0; i < this.vertexColors.length; i++) {
-                if (this.vertexColors[i].isTransparent()) return true;
-            }
+        if (!this.isVertexColors) return this.color.isTransparent();
 
-            return false;
+        const count = Math.min(vertexCount, this.vertexColors.length);
+        for (let i = 0; i < count; i++) {
+            if ((this.vertexColors[i] ?? this.color).isTransparent()) return true;
         }
-
-        return this.color.isTransparent();
+        return count < vertexCount && this.color.isTransparent();
     }
 
     setColor(color: Color) {
+        this.touchColors();
         this.color = color;
     }
 
