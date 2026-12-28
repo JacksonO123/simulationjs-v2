@@ -227,7 +227,6 @@ test('geometry morphs from source vertices and returns to the original target ge
     square.getGeometry().compute();
     near(square.getVertices()[0], [8, 1, 0]);
     await clock.step(50);
-    await clock.step(50);
     square.getGeometry().compute();
     const [x, y, z] = square.getVertices()[0];
     assert.ok(x > -2 && x < 8, 'the vertex must be between its source and target');

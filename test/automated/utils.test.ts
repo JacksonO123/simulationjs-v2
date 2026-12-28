@@ -217,3 +217,48 @@ test('waitFor converts seconds to milliseconds and resolves when the timer fires
     await waiting;
     assert.equal(finished, true);
 });
+
+test('transitions use elapsed time and clamp a late frame before easing', async (t) => {
+    const clock = installClock(t);
+    const times: number[] = [];
+    const result = api.transitionValues(
+        () => {},
+        () => {},
+        0.1,
+        (time) => {
+            times.push(time);
+            return time;
+        }
+    );
+    await clock.step(25);
+    await clock.step(25);
+    await clock.step(80);
+    assert.deepEqual(times, [0, 0.25, 0.5, 1]);
+    assert.equal(clock.pending(), 0);
+    await result;
+});
+
+test('invalid durations and errors in scheduled callbacks reject without leaving frames', async (t) => {
+    const clock = installClock(t);
+    for (const duration of [-1, NaN, Infinity]) {
+        await assert.rejects(
+            api.transitionValues(
+                () => {},
+                () => {},
+                duration
+            ),
+            RangeError
+        );
+    }
+    const result = api.transitionValues(
+        (_, time) => {
+            if (time > 0) throw new Error('frame failed');
+        },
+        () => {},
+        1
+    );
+    const rejection = assert.rejects(result, /frame failed/);
+    await clock.step();
+    await rejection;
+    assert.equal(clock.pending(), 0);
+});

@@ -10,8 +10,7 @@ import {
     matrix4,
     vector3FromVector2,
     distance2d,
-    transitionValues,
-    interpolateColors
+    transitionValues
 } from './utils.js';
 import {
     BlankGeometry,
@@ -1367,6 +1366,7 @@ export class BezierCurve2d {
     interpolateSlope(t: number) {
         t = Math.max(0, Math.min(1, t));
 
+        if (this.points.length === 1) return [cloneBuf(this.points[0]), vector2()] as const;
         let vectors = this.points;
         const slopeVector = vector2(1);
 
@@ -1414,21 +1414,16 @@ export class BezierCurve2d {
     }
 
     estimateLength(detail: number) {
-        let totalDist = 0;
-
-        for (let i = 0; i < detail - 1; i++) {
-            const t1 = i / detail;
-            const t2 = (i + 1) / detail;
-
-            const p1 = this.interpolate(t1);
-            const p2 = this.interpolate(t2);
-
-            const dist = distance2d(p1, p2);
-
-            totalDist += dist;
+        const steps = Math.max(this.points.length, Math.ceil(detail));
+        if (!Number.isSafeInteger(steps)) throw new RangeError('Invalid curve detail');
+        let previous = this.interpolate(0);
+        let length = 0;
+        for (let i = 1; i <= steps; i++) {
+            const next = this.interpolate(i / steps);
+            length += distance2d(previous, next);
+            previous = next;
         }
-
-        return totalDist;
+        return length;
     }
 
     getLength() {
@@ -1537,7 +1532,6 @@ export class Spline2d extends SimulationElement2d {
     private detail: number;
     private interpolateStart: number;
     private interpolateLimit: number;
-    private length: number;
 
     constructor(pos: Vertex, points: SplinePoint2d[], thickness = 1, detail = 40) {
         const tempPos = vector2FromVector3(pos.getPos());
@@ -1547,14 +1541,12 @@ export class Spline2d extends SimulationElement2d {
         this.detail = detail;
         this.interpolateStart = 0;
         this.interpolateLimit = 1;
-        this.length = 0;
 
         this.geometry = new Spline2dGeometry(points, this.thickness, this.detail);
         this.material = new VertexColorMaterial([]);
         this.material.setColor(pos.getColor() ?? globalInfo.getDefaultColor());
 
         this.setVertexColors();
-        this.estimateLength();
     }
 
     onAddToScene(sim: Simulation) {
@@ -1577,22 +1569,26 @@ export class Spline2d extends SimulationElement2d {
     }
 
     protected setVertexColors() {
-        const numVertices = this.geometry.getVertices().length;
         const curves = this.geometry.getCurves();
-        const curveVertexIndices = this.geometry.getCurveVertexIndices();
-        const vertexInterpolations = this.geometry.getVertexInterpolations();
-        const colorArray: Color[] = Array(numVertices);
-        let currentCurveIndex = 0;
+        const boundaries = this.geometry.getCurveVertexIndices();
+        const samples = this.geometry.getVertexInterpolations();
+        const fallback = this.material.getColor();
+        const colorArray: Color[] = Array(samples.length * 2);
 
-        for (let i = 0; i < numVertices / 2; i++) {
-            if (i >= curveVertexIndices[currentCurveIndex]) currentCurveIndex++;
+        for (let curve = 0; curve < curves.length; curve++) {
+            const start = curve === 0 ? 0 : boundaries[curve - 1];
+            if (start >= samples.length) break;
 
-            const curveColors = curves[currentCurveIndex]
-                .getColors()
-                .map((item) => item ?? this.material.getColor());
-            const vertexColor = interpolateColors(curveColors, vertexInterpolations[i]);
-            colorArray[i] = vertexColor;
-            colorArray[numVertices - i - 1] = vertexColor;
+            const end = boundaries[curve] ?? samples.length;
+            const [startColor, endColor] = curves[curve].getColors();
+            const from = startColor ?? fallback;
+            const to = endColor ?? fallback;
+
+            for (let i = start; i < end; i++) {
+                const vertexColor = from.blend(to, samples[i]);
+                colorArray[i] = vertexColor;
+                colorArray[colorArray.length - i - 1] = vertexColor;
+            }
         }
 
         if (!this.material.hasVertexColors()) this.material.setHasVertexColors(true);
@@ -1612,17 +1608,8 @@ export class Spline2d extends SimulationElement2d {
         return super.isTransparent();
     }
 
-    private estimateLength() {
-        this.length = 0;
-        const curves = this.geometry.getCurves();
-
-        for (let i = 0; i < curves.length; i++) {
-            this.length += curves[i].getLength();
-        }
-    }
-
     getLength() {
-        return this.length;
+        return this.geometry.getDistance();
     }
 
     setInterpolateStart(start: number, t = 0, f?: LerpFunc) {
@@ -1665,7 +1652,6 @@ export class Spline2d extends SimulationElement2d {
 
     updatePoint(pointIndex: number, newPoint: SplinePoint2d) {
         this.geometry.updatePoint(pointIndex, newPoint);
-        this.estimateLength();
         this.vertexCache.updated();
     }
 
@@ -1680,7 +1666,6 @@ export class Spline2d extends SimulationElement2d {
         vec3.sub(end, pos, end);
 
         this.geometry.updatePoint(pointIndex, clonePoint);
-        this.estimateLength();
         this.vertexCache.updated();
     }
 
@@ -1705,28 +1690,19 @@ export class Spline2d extends SimulationElement2d {
 
     interpolateSlope(t: number) {
         const curves = this.geometry.getCurves();
-        const totalLength = this.length;
-        let currentLength = 0;
+        if (!curves.length) return [vector2(), vector2()] as const;
+        const distance = Math.max(0, Math.min(1, t)) * this.getLength();
+        let start = 0;
 
-        let index = 0;
-        let diff = 0;
-
-        for (let i = 0; i < curves.length; i++) {
-            if ((currentLength + curves[i].getLength()) / totalLength >= t) {
-                let dist = totalLength * t;
-                dist -= currentLength;
-
-                diff = dist / curves[i].getLength();
-
-                index = i;
-                break;
+        for (const curve of curves) {
+            const length = curve.getLength();
+            if (length > 0 && distance <= start + length) {
+                return curve.interpolateSlope((distance - start) / length);
             }
-
-            currentLength += curves[i].getLength();
+            start += length;
         }
 
-        if (curves.length === 0) return [vector2(), vector2()];
-        return curves[index].interpolateSlope(diff);
+        return curves[curves.length - 1].interpolateSlope(1);
     }
 
     interpolate(t: number) {

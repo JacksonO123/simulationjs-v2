@@ -116,7 +116,8 @@ test('explicit spline starts take priority over the previous endpoint and color'
         splinePoint2d(vertex(12, 0, 0, red), vector2(4), vector2(-4), 4),
         point
     ]);
-    assert.deepEqual(spline.getMaterial().getVertexColors()[6], blue);
+    const secondCurveStart = spline.getVertices().findIndex(([x]) => x === 30);
+    assert.deepEqual(spline.getMaterial().getVertexColors()[secondCurveStart], blue);
     spline.updatePoint(1, point);
     assert.deepEqual(point.getVectorArray(vector2(12), vector2(9)), expected);
     const plain = new api.SplinePoint2d(vertex(30), vertex(42), null, vector2(38), [
@@ -144,7 +145,7 @@ test('fillAll animates each spline color from its own starting value', async (t)
     const result = spline.fillAll(color(0), 0.1, (p) => p * p);
     await clock.step(25);
     await clock.step(25);
-    const remaining = 1 - 0.26 ** 2;
+    const remaining = 1 - 0.5 ** 2;
     near(
         [spline.getMaterial().getColor().r, ...point.getColors().map((c) => c?.r ?? -1)],
         [80 * remaining, 200 * remaining, 100 * remaining]
@@ -168,7 +169,7 @@ test('fillAll finalizes every stop and animates shared colors once', async (t) =
     const result = spline.fillAll(color(0), 0.1);
     await clock.step(25);
     await clock.step(25);
-    near([shared.r], [74]);
+    near([shared.r], [50]);
     await clock.drain(25);
     await result;
     for (const point of points) assert.deepEqual(point.getEnd().getColor(), color(0));
@@ -239,4 +240,67 @@ test('a material swap preserves transparency from explicit spline stops', async 
     assert.equal(spline.isTransparent(), true);
     await spline.fillAll(color(255));
     assert.equal(spline.isTransparent(), false);
+});
+
+test('a clip inside one sample interval keeps both endpoints and skips earlier colors', async () => {
+    const spline = new Spline2d(vertex(), [
+        splinePoint2d(vertex(12, 0, 0, color(255, 0, 0, 0.5)), vector2(4), vector2(-4), 4),
+        continuousSplinePoint2d(vertex(24, 0, 0, color(0, 100)), vector2(-4), 4),
+        continuousSplinePoint2d(vertex(36, 0, 0, color(0, 0, 100)), vector2(-4), 4)
+    ]);
+    await spline.setInterpolateStart(25 / 36);
+    await spline.setInterpolateLimit(26 / 36);
+    assert.equal(spline.isTransparent(), false);
+    const vertices = spline.getVertices();
+    near(
+        vertices.map((v) => v[0]),
+        [25, 26, 26, 25]
+    );
+    const colors = spline.getMaterial().getVertexColors();
+    near(
+        colors.map((c) => c.b),
+        [100 / 12, 200 / 12, 200 / 12, 100 / 12]
+    );
+});
+
+test('subdivided splines interpolate the original stroke colors only once', async (t) => {
+    const { canvas } = browser(t, { webgl2: webgl().gl });
+    const sim = new api.Simulation(canvas, { backend: 'webgl' });
+    const spline = new Spline2d(vertex(0, 0, 0, color(0)), [
+        splinePoint2d(vertex(12, 0, 0, color(200)), vector2(4), vector2(-4), 2)
+    ]);
+    sim.add(spline);
+    spline.setSubdivisions(1);
+    const packed = spline.getVertexCallBuffer();
+    const stride = spline.getShaderOrError().getBufferLength();
+    assert.ok(packed.every(Number.isFinite));
+    assert.equal(spline.getMaterial().getVertexColors().length, 6);
+    near(
+        [0, 1, 2, 3, 4].map((i) => packed[i * stride + 3] * 255),
+        [0, 50, 100, 150, 200]
+    );
+    sim.dispose();
+});
+
+test('short and stationary curves keep finite positions and colors', () => {
+    const spline = new Spline2d(vertex(), [
+        splinePoint2d(vertex(), vector2(), vector2(), 4),
+        continuousSplinePoint2d(vertex(0.5), vector2(-0.1), 4)
+    ]);
+    near([spline.getLength()], [0.5]);
+    near(spline.interpolate(1), [0.5, 0]);
+    assert.ok(spline.getVertices().every((v) => v.every(Number.isFinite)));
+    assert.ok(
+        spline
+            .getMaterial()
+            .getVertexColors()
+            .every((c) => Number.isFinite(c.a))
+    );
+});
+
+test('non-finite curve and spline detail cannot start an unbounded sampling loop', () => {
+    const curve = new BezierCurve2d([vector2(), vector2(1)]);
+    assert.throws(() => curve.estimateLength(Infinity), /Invalid curve detail/);
+    const point = splinePoint2d(vertex(12), vector2(4), vector2(-4), Infinity);
+    assert.throws(() => new Spline2d(vertex(), [point]), /Invalid spline detail/);
 });
