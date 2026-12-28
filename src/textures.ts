@@ -1,10 +1,11 @@
 export type TextureOptions = {
+    alpha?: 'auto' | 'opaque' | 'blend';
     filter?: 'nearest' | 'linear';
     wrap?: 'repeat' | 'clamp';
 };
 
 export type TextureUploadData = {
-    pixels: Uint8Array<ArrayBuffer>;
+    source: Uint8Array<ArrayBuffer> | HTMLImageElement;
     width: number;
     height: number;
     filter: 'nearest' | 'linear';
@@ -15,9 +16,10 @@ type Pixels = Pick<ImageData, 'width' | 'height' | 'data'>;
 type Source = HTMLCanvasElement | HTMLImageElement | ImageBitmap | Pixels;
 
 export class Texture {
-    private pixels: Uint8Array<ArrayBuffer> | null = null;
+    private source: TextureUploadData['source'] | null = null;
     private width = 0;
     private height = 0;
+    private readonly alpha: NonNullable<TextureOptions['alpha']>;
     private disposed = false;
     private transparent = false;
     private readonly promise: Promise<Texture>;
@@ -26,8 +28,10 @@ export class Texture {
     private readonly repeat: boolean;
 
     constructor(source: string | Source, options: TextureOptions = {}) {
+        this.alpha = options.alpha ?? 'auto';
         this.filter = options.filter ?? 'linear';
         this.repeat = options.wrap === 'repeat';
+
         if (typeof source === 'string') {
             this.promise = this.load(source);
             void this.promise.catch(() => {});
@@ -46,30 +50,66 @@ export class Texture {
         image.crossOrigin = 'anonymous';
         image.src = url;
         await image.decode();
+
         if (this.disposed) throw new Error('Texture disposed during load');
-        this.snapshot(image);
+
+        if (this.alpha === 'auto') {
+            this.snapshot(image);
+        } else {
+            this.setDimensions(image.naturalWidth, image.naturalHeight);
+            this.source = image;
+            this.transparent = this.alpha === 'blend';
+        }
+
         return this;
     }
 
+    private setDimensions(width: number, height: number) {
+        if (
+            !Number.isSafeInteger(width) ||
+            !Number.isSafeInteger(height) ||
+            width <= 0 ||
+            height <= 0
+        ) {
+            throw new RangeError('Texture dimensions must be positive integers');
+        }
+
+        this.width = width;
+        this.height = height;
+    }
+
     private snapshot(source: Source) {
-        let image: Pixels;
+        if ('naturalWidth' in source) {
+            this.setDimensions(source.naturalWidth, source.naturalHeight);
+        } else {
+            this.setDimensions(source.width, source.height);
+        }
+
         if ('data' in source) {
-            image = source;
+            if (source.data.length !== this.width * this.height * 4) {
+                throw new RangeError('Expected four RGBA bytes per texture pixel');
+            }
+            this.source = new Uint8Array(source.data);
         } else {
             const canvas = document.createElement('canvas');
-            canvas.width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
-            canvas.height =
-                source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+            canvas.width = this.width;
+            canvas.height = this.height;
+
             const ctx = canvas.getContext('2d');
             if (!ctx) throw new Error('Cannot read texture source');
+
             ctx.drawImage(source, 0, 0);
-            image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const { data } = ctx.getImageData(0, 0, this.width, this.height);
+            this.source = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
         }
-        this.width = image.width;
-        this.height = image.height;
-        this.pixels = new Uint8Array(image.data);
-        for (let i = 3; i < this.pixels.length; i += 4) {
-            if (this.pixels[i] < 255) {
+
+        if (this.alpha !== 'auto') {
+            this.transparent = this.alpha === 'blend';
+            return;
+        }
+
+        for (let i = 3; i < this.source.length; i += 4) {
+            if (this.source[i] < 255) {
                 this.transparent = true;
                 break;
             }
@@ -79,17 +119,20 @@ export class Texture {
     getPromise() {
         return this.promise;
     }
+
     isReady() {
-        return this.pixels !== null;
+        return this.source !== null;
     }
+
     isTransparent() {
         return this.isReady() && this.transparent;
     }
 
     getUploadData(): TextureUploadData {
-        if (!this.pixels) throw new Error('Texture unavailable');
+        const source = this.source;
+        if (!source) throw new Error('Texture unavailable');
         return {
-            pixels: this.pixels,
+            source,
             width: this.width,
             height: this.height,
             filter: this.filter,
@@ -104,7 +147,7 @@ export class Texture {
 
     dispose() {
         this.disposed = true;
-        this.pixels = null;
+        this.source = null;
         for (const listener of this.disposeListeners) listener();
         this.disposeListeners.clear();
     }

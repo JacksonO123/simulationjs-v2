@@ -28,7 +28,7 @@ Object.assign(globalThis, {
     WebGL2RenderingContext: glConstants,
     GPUBufferUsage: { COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 },
     GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 },
-    GPUTextureUsage: { RENDER_ATTACHMENT: 16 }
+    GPUTextureUsage: { COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 }
 });
 
 export const api = await import('../../dist/index.js');
@@ -72,7 +72,7 @@ export function installClock(t: TestContext) {
     };
 }
 
-function replaceGlobal(t: TestContext, name: string, value: unknown) {
+export function replaceGlobal(t: TestContext, name: string, value: unknown) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
     t.after(() => {
@@ -278,6 +278,7 @@ export function webgpu() {
                 );
             },
             writeTexture: log.add('writeTexture'),
+            copyExternalImageToTexture: log.add('copyExternalImageToTexture'),
             submit: log.add('submit')
         },
         createBuffer: log.add('createBuffer', (descriptor: GPUBufferDescriptor) => ({

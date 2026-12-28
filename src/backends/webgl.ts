@@ -223,25 +223,40 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
     protected createTextureResource(data: TextureUploadData) {
         const gl = this.getContextOrError();
         const texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(
-            gl.TEXTURE_2D,
-            0,
-            gl.RGBA,
-            data.width,
-            data.height,
-            0,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            data.pixels
-        );
-        const filter = data.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
-        const wrap = data.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-        return { resource: texture, destroy: () => gl.deleteTexture(texture) };
+
+        if (!texture) throw logger.error('WebGL texture allocation failed');
+        try {
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+
+            if (!(data.source instanceof Uint8Array)) {
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, data.source);
+            } else {
+                gl.texImage2D(
+                    gl.TEXTURE_2D,
+                    0,
+                    gl.RGBA,
+                    data.width,
+                    data.height,
+                    0,
+                    gl.RGBA,
+                    gl.UNSIGNED_BYTE,
+                    data.source
+                );
+            }
+
+            const filter = data.filter === 'nearest' ? gl.NEAREST : gl.LINEAR;
+            const wrap = data.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+
+            return { resource: texture, destroy: () => gl.deleteTexture(texture) };
+        } catch (error) {
+            gl.deleteTexture(texture);
+            throw error;
+        }
     }
 
     destroy() {
