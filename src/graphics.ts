@@ -50,9 +50,8 @@ class TransformCache {
     rotation = vector3();
     version = 0;
     parentVersion = -1;
-    parent: SimulationElement3d | null = null;
+    parent?: TransformCache;
     stamp: number | null = null;
-    screenHeight = 0;
 }
 
 export abstract class SimulationElement3d {
@@ -75,16 +74,15 @@ export abstract class SimulationElement3d {
     protected uniformBuffer: MemoBuffer | null = null;
     protected objectAlpha = 1;
     indexBufferCache: { cache: Uint32Array; source: readonly number[] } | null = null;
-    screenPosScratch: Vector3;
-    negatedCenterOffset: Vector3;
-    negatedCenterOffsetValid = false;
+    private screenPosScratch = vector3();
     isInstance = false;
     isInstanced = false;
     is3d = true;
     isEmpty = false;
     private nextMaterial: Material | null = null;
     private materialMix = 0;
-    private transforms = new Map<boolean, TransformCache>();
+    private transform2d?: TransformCache;
+    private transform3d?: TransformCache;
 
     constructor(pos: Vector3, rotation: Vector3, color = globalInfo.getDefaultColor()) {
         this.pos = pos;
@@ -94,8 +92,6 @@ export abstract class SimulationElement3d {
         this.rotation = cloneBuf(rotation);
         this.children = [];
         this.modelMatrix = matrix4();
-        this.screenPosScratch = vector3();
-        this.negatedCenterOffset = vector3();
         this.parent = null;
         this.material = new BasicMaterial(color);
         this.cullMode = 'none';
@@ -300,7 +296,6 @@ export abstract class SimulationElement3d {
 
     setCenterOffset(offset: Vector3) {
         this.centerOffset = offset;
-        this.negatedCenterOffsetValid = false;
     }
 
     getShader() {
@@ -332,16 +327,27 @@ export abstract class SimulationElement3d {
         this.centerOffset[0] = 0;
         this.centerOffset[1] = 0;
         this.centerOffset[2] = 0;
-        this.negatedCenterOffsetValid = false;
+    }
+
+    protected getTemplate(): SimulationElement3d | null {
+        return null;
     }
 
     getWorldCenter(out: Vector3) {
-        this.refreshGeometry();
-        return vec3.transformMat4(this.geometry.getBoundsCenter(), this.getModelMatrix(), out);
+        const source = this.getTemplate() ?? this;
+        source.refreshGeometry();
+        return vec3.transformMat4(source.geometry.getBoundsCenter(), this.getModelMatrix(), out);
     }
 
     getModelMatrix() {
-        this.updateModelMatrix3d();
+        this.writeWorldMatrix(this.modelMatrix);
+        if (!this.is3d) {
+            if (!this.sim) throw logger.error(SIM_ELEMENT_3D_NOT_INIT_ERROR);
+            const pos = this.screenPosScratch;
+            mat4.getTranslation(this.modelMatrix, pos);
+            posTo2dScreen(this.sim.getCamera(), pos, pos);
+            mat4.setTranslation(this.modelMatrix, pos, this.modelMatrix);
+        }
         return this.modelMatrix;
     }
 
@@ -361,82 +367,49 @@ export abstract class SimulationElement3d {
         return `{ "topology": "${topologyString}", "transparent": ${this.isTransparent()}, "cullMode": "${this.cullMode}" }`;
     }
 
-    private inheritedTransform(screen: boolean, stamp: number | null): TransformCache {
-        let state = this.transforms.get(screen);
-        if (!state) {
-            state = new TransformCache();
-            this.transforms.set(screen, state);
+    private applyLocalTransform(matrix: Mat4, spatial: boolean) {
+        mat4.translate(matrix, this.pos, matrix);
+        mat4.rotateZ(matrix, this.rotation[2], matrix);
+        if (spatial) {
+            mat4.rotateY(matrix, this.rotation[1], matrix);
+            mat4.rotateX(matrix, this.rotation[0], matrix);
         }
+    }
 
+    private inheritedTransform(spatial: boolean, stamp: number | null): TransformCache {
+        const state = spatial
+            ? (this.transform3d ??= new TransformCache())
+            : (this.transform2d ??= new TransformCache());
         if (stamp !== null && state.stamp === stamp) return state;
-        const parent = this.parent?.inheritedTransform(screen, stamp);
-        const height = !parent && screen ? (this.sim?.getCamera().getScreenSize()[1] ?? 0) : 0;
 
+        const parent = this.parent?.inheritedTransform(spatial, stamp);
         if (
-            !state.version ||
-            state.parent !== this.parent ||
+            state.parent !== parent ||
             state.parentVersion !== (parent?.version ?? 0) ||
             !vec3.equals(state.position, this.pos) ||
-            !vec3.equals(state.rotation, this.rotation) ||
-            state.screenHeight !== height
+            !vec3.equals(state.rotation, this.rotation)
         ) {
-            const matrix = state.matrix;
-            if (parent) {
-                matrix.set(parent.matrix);
-            } else {
-                mat4.identity(matrix);
-            }
-
+            if (parent) state.matrix.set(parent.matrix);
+            else mat4.identity(state.matrix);
+            this.applyLocalTransform(state.matrix, spatial);
             state.position.set(this.pos);
             state.rotation.set(this.rotation);
-            mat4.translate(matrix, this.pos, matrix);
-
-            // 13 for y translation in matrix
-            if (height) matrix[13] += height;
-
-            mat4.rotateZ(matrix, this.rotation[2], matrix);
-            if (!screen) {
-                mat4.rotateY(matrix, this.rotation[1], matrix);
-                mat4.rotateX(matrix, this.rotation[0], matrix);
-            }
-
-            state.parent = this.parent;
+            state.parent = parent;
             state.parentVersion = parent?.version ?? 0;
-            state.screenHeight = height;
             state.version++;
         }
-
         state.stamp = stamp;
         return state;
     }
 
-    protected updateModelMatrix3d() {
-        const state = this.inheritedTransform(false, this.sim?.getRenderStamp() ?? null);
-        mat4.translate(state.matrix, this.centerOffset, this.modelMatrix);
-    }
-
-    protected updateModelMatrix2d() {
-        if (!this.sim) throw logger.error(SIM_ELEMENT_3D_NOT_INIT_ERROR);
-
-        mat4.identity(this.modelMatrix);
-
-        const pos = posTo2dScreen(this.sim.getCamera(), this.pos, this.screenPosScratch);
-        vec3.add(pos, this.centerOffset, pos);
-
-        if (this.parent) {
-            const state = this.parent.inheritedTransform(true, this.sim.getRenderStamp());
-            mat4.translate(state.matrix, this.pos, this.modelMatrix);
-        } else {
-            mat4.translate(this.modelMatrix, pos, this.modelMatrix);
+    private writeWorldMatrix(out: Mat4) {
+        const state = this.inheritedTransform(this.is3d, this.sim?.getRenderStamp() ?? null);
+        mat4.translate(state.matrix, this.centerOffset, out);
+        const template = this.getTemplate();
+        if (template) {
+            template.applyLocalTransform(out, this.is3d);
+            mat4.translate(out, template.centerOffset, out);
         }
-
-        if (!this.negatedCenterOffsetValid) {
-            vec3.negate(this.centerOffset, this.negatedCenterOffset);
-            this.negatedCenterOffsetValid = true;
-        }
-        mat4.translate(this.modelMatrix, this.negatedCenterOffset, this.modelMatrix);
-        mat4.rotateZ(this.modelMatrix, this.rotation[2], this.modelMatrix);
-        mat4.translate(this.modelMatrix, this.centerOffset, this.modelMatrix);
     }
 
     getGeometryTopology() {
@@ -473,7 +446,7 @@ export abstract class SimulationElement3d {
 
     getPos() {
         const vec = vector3();
-        this.updateModelMatrix3d();
+        this.writeWorldMatrix(this.modelMatrix);
         mat4.getTranslation(this.modelMatrix, vec);
         return vec;
     }
@@ -838,11 +811,6 @@ export abstract class SimulationElement2d extends SimulationElement3d {
 
     rotateTo2d(rot: number, t = 0, f?: LerpFunc) {
         return super.rotateTo(vector3(0, 0, rot), t, f);
-    }
-
-    getModelMatrix() {
-        super.updateModelMatrix2d();
-        return this.modelMatrix;
     }
 }
 
@@ -2023,12 +1991,8 @@ export class Instance<T extends SimulationElement3d> extends SimulationElement3d
         return this.ownAppearance ? super.getIndexBuffer() : this.obj.getIndexBuffer();
     }
 
-    getWorldCenter(out: Vector3) {
-        return this.obj.getWorldCenter(out);
-    }
-
-    getModelMatrix() {
-        return this.obj.getModelMatrix();
+    protected getTemplate() {
+        return this.obj;
     }
 
     onAddToScene(

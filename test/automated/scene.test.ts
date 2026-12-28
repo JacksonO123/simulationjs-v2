@@ -431,3 +431,76 @@ test('descendant transforms track direct ancestor edits and reparenting', () => 
     a.add(c);
     assert.equal(c.getModelMatrix()[12], 5);
 });
+
+test('nested 2D offsets rotate locally and screen height is applied once', (t) => {
+    const camera = new Camera(vector3());
+    camera.setScreenSize(vector2(320, 200));
+    const { sim } = scene(t, { camera });
+    const parent = new EmptyElement();
+    parent.getRelativePos().set([10, -20, 0]);
+    parent.getRotation()[2] = Math.PI / 2;
+    const child = new Square(vector2(3, 0), 2, 2);
+    child.setCenterOffset(vector3(2, 0, 0));
+    parent.add(child);
+    sim.add(parent);
+    near(child.getPos(), [10, -15, 0]);
+    near(mat4.getTranslation(child.getModelMatrix()), [10, 185, 0]);
+    child.getCenterOffset()[0] = 4;
+    camera.setScreenSize(vector2(320, 300));
+    near(mat4.getTranslation(child.getModelMatrix()), [10, 287, 0]);
+    near(child.getPos(), [10, -13, 0]);
+});
+
+test('instance transforms compose the parent, batch and template in order', (t) => {
+    const camera = new Camera(vector3());
+    camera.setScreenSize(vector2(320, 200));
+    const { sim } = scene(t, { camera });
+    const parent = new EmptyElement();
+    parent.getRelativePos().set([10, -20, 0]);
+    const tile = new Square(vector2(3, 0), 2, 2);
+    tile.setCenterOffset(vector3(1, 0, 0));
+    const batch = new Instance(tile, 2);
+    batch.getRelativePos()[0] = 5;
+    batch.getRotation()[2] = Math.PI / 2;
+    parent.add(batch);
+    sim.add(parent);
+    near(batch.getPos(), [15, -16, 0]);
+    near(mat4.getTranslation(batch.getModelMatrix()), [15, 184, 0]);
+    near(mat4.getTranslation(tile.getModelMatrix()), [4, 200, 0]);
+    const cube = new Cube(vector3(1, 0, 0), 2, 2, 2);
+    const copies = new Instance(cube, 1);
+    parent.add(copies);
+    copies.getRelativePos()[2] = 7;
+    near(copies.getWorldCenter(vector3()), [11, -20, 7]);
+    cube.getRelativePos()[0] = 4;
+    near(copies.getWorldCenter(vector3()), [14, -20, 7]);
+});
+
+test('render stamps expire after a failed draw and ancestor edits reach the next frame', async (t) => {
+    const clock = installClock(t);
+    const { sim } = scene(t);
+    const root = new EmptyElement();
+    const child = new Cube(vector3(2, 0, 0), 1, 1, 1);
+    root.add(child);
+    sim.add(root);
+    const stamps: number[] = [];
+    const positions: number[] = [];
+    t.mock.method(sim.getBackend(), 'draw', () => {
+        const stamp = sim.getRenderStamp();
+        assert.ok(typeof stamp === 'number');
+        stamps.push(stamp);
+        positions.push(child.getPos()[0]);
+        if (stamps.length === 1) throw new Error('draw failed');
+    });
+    await sim.start();
+    await assert.rejects(clock.step(), /draw failed/);
+    assert.equal(sim.getRenderStamp(), null);
+    root.getRelativePos()[0] = 5;
+    assert.equal(child.getPos()[0], 7);
+    root.getRelativePos()[0] = 8;
+    await clock.step();
+    assert.equal(sim.getRenderStamp(), null);
+    assert.notEqual(stamps[0], stamps[1]);
+    assert.deepEqual(positions, [2, 10]);
+    sim.dispose();
+});
