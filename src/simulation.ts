@@ -319,6 +319,17 @@ export class Simulation {
     }
 
     add(el: SimulationElement3d, id?: string) {
+        if (!(el instanceof SimulationElement3d)) {
+            throw logger.error('Cannot add invalid SimulationElement');
+        }
+
+        if (this.scene.includes(el)) {
+            if (id) el.setId(id);
+            return;
+        }
+
+        el.getParent()?.remove(el);
+        if (el.getParentSim() && el.getParentSim() !== this) el.getParentSim()!.remove(el, true);
         addToScene(this, el, id);
     }
 
@@ -331,11 +342,12 @@ export class Simulation {
     }
 
     empty() {
-        for (let i = 0; i < this.scene.length; i++) {
-            this.scene[i].empty();
+        for (const root of this.scene) {
+            root.empty();
+            root.softDelete();
         }
-
-        this.scene = [];
+        this.scene.length = 0;
+        this.transparentElements.clearCache();
     }
 
     private applyCanvasSize(width: number, height: number) {
