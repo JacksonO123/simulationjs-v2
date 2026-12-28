@@ -1,3 +1,4 @@
+import type { Texture, TextureUploadData } from '../textures.js';
 import { WebGPUMemoBuffer } from '../buffers/webgpu.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
@@ -16,7 +17,11 @@ import { Simulation } from '../simulation.js';
 import { GPUBuffers, SimulationElementInfo, Vector2 } from '../types.js';
 import { SimJsBackend } from './backend.js';
 
-export class WebGPUBackend extends SimJsBackend {
+export class WebGPUBackend extends SimJsBackend<{
+    texture: GPUTexture;
+    view: GPUTextureView;
+    sampler: GPUSampler;
+}> {
     private device: GPUDevice | null = null;
     private ctx: GPUCanvasContext | null = null;
     private renderPassDescriptor: GPURenderPassDescriptor | null = null;
@@ -38,6 +43,9 @@ export class WebGPUBackend extends SimJsBackend {
             indexArray: Uint32Array;
             indexOffset: number;
             indexGen: number;
+            source: Texture | null;
+            target: Texture | null;
+            shader: SimJSWebGPUShader;
             bindGroups: GPUBindGroup[];
             uniformBuffer: GPUBuffer | null;
             instanceBuffer: GPUBuffer | null;
@@ -100,7 +108,7 @@ export class WebGPUBackend extends SimJsBackend {
         if (!this.device || !this.ctx) throw logger.error('Invalid render start state');
 
         const colorAttachment: GPURenderPassColorAttachment = {
-            // @ts-ignore
+            // @ts-expect-error The canvas texture view is assigned in preRender.
             view: undefined, // Assigned later
 
             clearValue: this.clearColor.toObject(),
@@ -127,7 +135,31 @@ export class WebGPUBackend extends SimJsBackend {
         };
     }
 
+    protected createTextureResource(data: TextureUploadData) {
+        const device = this.device;
+        if (!device) throw logger.error('WebGPU device is null');
+        const size = { width: data.width, height: data.height };
+        const texture = device.createTexture({
+            size,
+            format: 'rgba8unorm',
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+        });
+        device.queue.writeTexture({ texture }, data.pixels, { bytesPerRow: data.width * 4 }, size);
+        const addressMode = data.repeat ? 'repeat' : 'clamp-to-edge';
+        const sampler = device.createSampler({
+            minFilter: data.filter,
+            magFilter: data.filter,
+            addressModeU: addressMode,
+            addressModeV: addressMode
+        });
+        return {
+            resource: { texture, view: texture.createView(), sampler },
+            destroy: () => texture.destroy()
+        };
+    }
+
     destroy() {
+        this.releaseTextureResources();
         this.device?.destroy();
         this.multisampleTexture?.destroy();
         this.depthTexture?.destroy();
@@ -203,7 +235,7 @@ export class WebGPUBackend extends SimJsBackend {
         const vertexVersion = obj.getVertexCacheVersion();
         const vertexGen = this.buffers.gpuVertexCallBuffer.getGeneration();
         const indexGen = this.buffers.gpuIndexBuffer.getGeneration();
-        let cached = this.drawCache.get(obj);
+        const cached = this.drawCache.get(obj);
 
         if (
             !cached ||
@@ -260,8 +292,13 @@ export class WebGPUBackend extends SimJsBackend {
                   ?.as('webgpu')
                   .getBuffer() ?? null)
             : null;
+        const source = obj.getMaterial().getReadyTexture();
+        const target = obj.getTransitionMaterial()?.getReadyTexture() ?? null;
         const bindGroups =
             cached &&
+            cached.source === source &&
+            cached.target === target &&
+            cached.shader === shader &&
             cached.uniformBuffer === uniformGpuBuffer &&
             cached.instanceBuffer === instanceBuffer
                 ? cached.bindGroups
@@ -277,6 +314,9 @@ export class WebGPUBackend extends SimJsBackend {
             indexArray: indices,
             indexOffset,
             indexGen,
+            source,
+            target,
+            shader,
             bindGroups,
             uniformBuffer: uniformGpuBuffer,
             instanceBuffer

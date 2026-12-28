@@ -72,12 +72,13 @@ test('canvas events, fitting and resize callbacks use CSS dimensions and DPR', (
         [180, 80]
     ]);
     assert.deepEqual([sim.getWidth(), sim.getHeight()], [360, 160]);
-    let target;
+    let clicks = 0;
     sim.on('click', function () {
-        target = this;
+        assert.equal(this, canvas);
+        clicks++;
     });
     canvas.dispatchEvent(new Event('click'));
-    assert.equal(target, canvas);
+    assert.equal(clicks, 1);
 });
 
 test('camera updates and projection matrices map known points', async (t) => {

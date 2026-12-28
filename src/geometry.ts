@@ -11,6 +11,7 @@ import {
     LerpFunc
 } from './types.js';
 import {
+    Vertex,
     Color,
     cloneBuf,
     cloneVectors,
@@ -52,6 +53,48 @@ export abstract class Geometry<T extends EmptyParams> {
         this.triangleOrder = [];
     }
 
+    private uvDirty = true;
+    private uvSources: Vertex[] = [];
+    protected uvs: Vector2[] = [];
+    setUVSources(sources: Vertex[]) {
+        this.uvSources = sources;
+        this.uvDirty = true;
+    }
+
+    prepareUVs() {
+        if (!this.uvDirty) return;
+        this.uvDirty = false;
+        if (this.vertices.every((_, i) => this.uvSources[i]?.hasUV())) {
+            this.uvs = this.vertices.map((_, i) => this.uvSources[i].getUv());
+            return;
+        }
+
+        const projected = this.projectForUVs();
+        let minU = Infinity,
+            minV = Infinity,
+            maxU = -Infinity,
+            maxV = -Infinity;
+        for (const [u, v] of projected) {
+            minU = Math.min(minU, u);
+            maxU = Math.max(maxU, u);
+            minV = Math.min(minV, v);
+            maxV = Math.max(maxV, v);
+        }
+        this.uvs = projected.map(([u, v], i) => {
+            const source = this.uvSources[i];
+            if (source?.hasUV()) return source.getUv();
+            return vector2((u - minU) / (maxU - minU || 1), (maxV - v) / (maxV - minV || 1));
+        });
+    }
+
+    protected projectForUVs(): (Vector2 | Vector3)[] {
+        return this.vertices;
+    }
+
+    getUV(index: number) {
+        return this.uvs[index];
+    }
+
     getTopology() {
         return this.topology;
     }
@@ -59,6 +102,7 @@ export abstract class Geometry<T extends EmptyParams> {
     computeVertices() {}
 
     compute() {
+        this.uvDirty = true;
         this.computeVertices();
         this.updated = false;
 
@@ -219,6 +263,28 @@ export class PlaneGeometry extends Geometry<EmptyParams> {
         this.compute();
     }
 
+    protected projectForUVs() {
+        const origin = this.points[0];
+        const second = this.points.find((point) => vec3.distance(point, origin) > 0);
+        if (!second) return super.projectForUVs();
+
+        const edge = vec3.sub(second, origin);
+        let normal = vector3();
+        for (const point of this.points) {
+            const candidate = vec3.cross(edge, vec3.sub(point, origin));
+            if (vec3.lengthSq(candidate) > vec3.lengthSq(normal)) normal = candidate;
+        }
+        if (vec3.lengthSq(normal) === 0) return super.projectForUVs();
+
+        const u = vec3.divScalar(edge, vec3.length(edge));
+        const perpendicular = vec3.cross(normal, u);
+        const v = vec3.divScalar(perpendicular, vec3.length(perpendicular));
+        return this.vertices.map((point) => {
+            const offset = vec3.sub(point, origin);
+            return vector2(vec3.dot(offset, u), vec3.dot(offset, v));
+        });
+    }
+
     updateVertices(vertices: Vector3[]) {
         this.points = vertices;
         this.compute();
@@ -233,7 +299,7 @@ export class PlaneGeometry extends Geometry<EmptyParams> {
 export class CubeGeometry extends Geometry<CubeGeometryParams> {
     protected params: CubeGeometryParams;
     protected wireframeOrder = [0, 1, 2, 3, 0, 2, 6, 5, 1, 6, 7, 4, 5, 7, 3, 4, 0, 5, 6, 3];
-    // prettier-ignore
+    // oxfmt-ignore
     protected triangleOrder = [
     0, 1, 2, 2, 3 ,0,
     6, 5, 4, 7, 6, 4,
@@ -242,6 +308,12 @@ export class CubeGeometry extends Geometry<CubeGeometryParams> {
     0, 3, 4, 7, 4, 3,
     3, 6, 7, 6, 3, 2
   ];
+
+    // Each cube corner has three UVs, one for each face that meets there.
+    readonly faceCorners = [0, 1, 2, 3, 5, 4, 7, 6, 4, 5, 1, 0, 1, 5, 6, 2, 4, 0, 3, 7, 3, 2, 6, 7];
+    readonly faceIndices = Array.from({ length: 6 }, (_, face) =>
+        [0, 1, 2, 2, 3, 0].map((i) => face * 4 + i)
+    ).flat();
 
     constructor(width: number, height: number, depth: number) {
         super();
@@ -690,7 +762,7 @@ export class TraceLinesGeometry extends Geometry<TraceLinesParams> {
         return this.vertices.length;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    // oxlint-disable-next-line no-unused-vars
     getOrder(_: boolean): readonly [Vector3[], number[]] {
         return [this.vertices, this.wireframeOrder];
     }

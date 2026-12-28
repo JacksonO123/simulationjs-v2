@@ -281,7 +281,7 @@ test('WebGPU initializes, renders indexed instances, reuses uploads and refreshe
     );
     const vertices = uploads(GPUBufferUsage.VERTEX);
     near(new Float32Array(vertices[0][2]).subarray(0, 10), [-6, 4, 0, 1, 0, 0, 1, 0, 0, 0]);
-    near(new Float32Array(vertices[1][2]).subarray(0, 10), [-1, -2, 3, 0, 0, 0, 1, 0, 0, 1]);
+    near(new Float32Array(vertices[1][2]).subarray(0, 10), [-1, -2, 3, 0, 0, 0, 1, 0, 1, 1]);
     const [[, indexOffset, indexData]] = uploads(GPUBufferUsage.INDEX);
     assert.equal(indexOffset, 0);
     assert.equal(new Set(new Uint32Array(indexData)).size, 4);
@@ -424,4 +424,39 @@ test('WebGL uploads resized positions after the first draw', async (t) => {
     await clock.step();
     assert.equal(vertexWrites().length, 1);
     near(vertexWrites()[0][2].subarray(0, 3), [-5, 3, 0]);
+});
+
+test('backends cache and independently release resources for a shared texture', async (t) => {
+    const gl = webgl();
+    const gpu = webgpu();
+    const { canvas } = browser(t, { webgl2: gl.gl, webgpu: gpu.context }, gpu.gpu);
+    const a = new Simulation(canvas, { backend: 'webgl' }).getBackend().as('webgl');
+    const b = new Simulation(canvas, { backend: 'webgpu' }).getBackend().as('webgpu');
+    await a.init(canvas);
+    await b.init(canvas);
+    const image = { width: 1, height: 1, data: new Uint8ClampedArray([1, 2, 3, 255]) };
+    const texture = new api.Texture(image);
+    const first = a.getResourceForTexture(texture);
+    const second = b.getResourceForTexture(texture);
+    assert.equal(a.getResourceForTexture(texture), first);
+    assert.equal(b.getResourceForTexture(texture), second);
+    assert.equal(gl.log.args('texImage2D').length, 1);
+    assert.equal(gpu.log.args('writeTexture').length, 1);
+    texture.dispose();
+    texture.dispose();
+    assert.deepEqual(gl.log.args('deleteTexture'), [[first]]);
+    assert.equal(gpu.log.args('destroyTexture').length, 1);
+    assert.throws(() => a.getResourceForTexture(texture), /unavailable/);
+    assert.throws(() => b.getResourceForTexture(texture), /unavailable/);
+
+    const shared = new api.Texture(image);
+    a.getResourceForTexture(shared);
+    const remaining = b.getResourceForTexture(shared);
+    a.destroy();
+    assert.equal(gl.log.args('deleteTexture').length, 2);
+    assert.equal(b.getResourceForTexture(shared), remaining);
+    shared.dispose();
+    assert.equal(gl.log.args('deleteTexture').length, 2);
+    assert.equal(gpu.log.args('destroyTexture').length, 2);
+    b.destroy();
 });

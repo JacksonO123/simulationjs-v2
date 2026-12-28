@@ -20,15 +20,17 @@
         "test:demo": "vite --port 3000",
         "test:types": "tsc -p test/tsconfig.json",
         "test:unit": "npm run build && npm run test:types && node --test test/automated/*.test.ts",
-        "test:pixels": "npm run build && npm run test:types && node --test test/browser/pixels.test.ts"
+        "test:pixels": "npm run build && npm run test:types && node --test test/browser/pixels.test.ts",
+        "lint": "oxlint .",
+        "fmt": "oxfmt --write .",
+        "fmt:check": "oxfmt --check ."
     },
     "devDependencies": {
-        "@eslint/js": "^10.0.1",
         "@types/node": "^22.13.10",
         "nodemon": "^3.1.11",
-        "prettier": "^3.10.1",
+        "oxfmt": "^0.81.0",
+        "oxlint": "^1.96.0",
         "typescript": "^5.9.3",
-        "typescript-eslint": "^8.70.0",
         "vite": "^4.5.14"
     },
     "dependencies": {

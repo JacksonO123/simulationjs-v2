@@ -26,7 +26,7 @@ export type Vector2m = Vector2 | Vector3 | Vector4;
 
 export type Vector3m = Vector3 | Vector4;
 
-// prettier-ignore
+// oxfmt-ignore
 export type Mat4 = FloatArray & [
   number, number, number, number,
   number, number, number, number,
@@ -176,6 +176,7 @@ export type SpecificBackendType<T extends BackendType> = BackendSpecificType<
 export type SpecificShaderType<T extends BackendType> = BackendSpecificType<
     T,
     SimJSWebGPUShader,
+    // oxlint-disable-next-line typescript/no-explicit-any
     SimJSWebGLShader<any>
 >;
 

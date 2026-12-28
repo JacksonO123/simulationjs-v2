@@ -17,10 +17,5 @@
         "noUnusedParameters": true,
         "skipLibCheck": true
     },
-    "exclude": [
-        "test",
-        "dist",
-        "node_modules",
-        "eslint.config.ts"
-    ]
+    "exclude": ["test", "dist", "node_modules"]
 }

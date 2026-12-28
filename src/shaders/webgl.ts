@@ -24,15 +24,14 @@ type ProgramInfoLayout = {
     uniformLocations: { [key: string]: number }[];
 };
 
-type ToTuple<T> = [keyof T, T[keyof T]];
-type ToTupleList<T> = T extends [infer First, ...infer Rest]
-    ? [ToTuple<First>, ...ToTupleList<Rest>]
-    : [];
+type LocationTuples<T, Location> = {
+    [Index in keyof T]: [keyof T[Index], Location];
+};
 
 type ProgramInfoLayoutToInfo<T extends ProgramInfoLayout> = {
     program: WebGLProgram;
-    attributeLocations: ToTupleList<T['attributeLocations']>;
-    uniformLocations: ToTupleList<T['uniformLocations']>;
+    attributeLocations: LocationTuples<T['attributeLocations'], number>;
+    uniformLocations: LocationTuples<T['uniformLocations'], WebGLUniformLocation | null>;
 };
 
 export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
@@ -92,35 +91,23 @@ export class SimJSWebGLShader<T extends ProgramInfoLayout> extends SimJSShader {
         gl: WebGL2RenderingContext,
         layout: T
     ): ProgramInfoLayoutToInfo<T> {
-        const res: ProgramInfoLayoutToInfo<T> = {
-            program: program,
-            // @ts-ignore
-            attributeLocations: [],
-            // @ts-ignore
-            uniformLocations: []
-        };
+        const attributeLocations: [string, number][] = [];
+        const uniformLocations: [string, WebGLUniformLocation | null][] = [];
 
         let bufferLength = 0;
-        for (const obj of layout.attributeLocations) {
-            const key = Object.keys(obj)[0];
-            const size = obj[key];
-            const loc = gl.getAttribLocation(program, key);
-            const tuple = [key, loc] as const;
-            // @ts-ignore
-            res.attributeLocations.push(tuple);
-            bufferLength += size;
+        for (const attribute of layout.attributeLocations) {
+            const name = Object.keys(attribute)[0];
+            attributeLocations.push([name, gl.getAttribLocation(program, name)]);
+            bufferLength += attribute[name];
         }
         this.bufferLength = bufferLength;
 
-        for (const obj of layout.uniformLocations) {
-            const key = Object.keys(obj)[0];
-            const loc = gl.getUniformLocation(program, key);
-            const tuple = [key, loc] as const;
-            // @ts-ignore
-            res.uniformLocations.push(tuple);
+        for (const uniform of layout.uniformLocations) {
+            const name = Object.keys(uniform)[0];
+            uniformLocations.push([name, gl.getUniformLocation(program, name)]);
         }
 
-        return res;
+        return { program, attributeLocations, uniformLocations } as ProgramInfoLayoutToInfo<T>;
     }
 
     private initShaderProgram(
@@ -230,7 +217,10 @@ type WebGLDefaultShaderProgramInfo = {
     uniformLocations: [
         { worldProjectionMatrix: number },
         { modelProjectionMatrix: number },
-        { objectAlpha: number }
+        { objectAlpha: number },
+        { surface: number },
+        { destination: number },
+        { materialMix: number }
     ];
 };
 
@@ -261,13 +251,19 @@ function defaultWebGLUniformBufferWriter(
 
     gl.uniform1f(programInfo.uniformLocations[2][1], obj.getObjectAlpha());
 
+    gl.uniform1i(programInfo.uniformLocations[3][1], 0);
+    gl.uniform1i(programInfo.uniformLocations[4][1], 1);
+    gl.uniform1f(programInfo.uniformLocations[5][1], obj.getMaterialMix());
+
     if (obj.isInstance) {
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         const instanceBuffer = (obj as Instance<SimulationElement3d>).getInstanceBuffer();
         buffers[0].write(instanceBuffer);
 
         gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0].getBuffer());
-        const instanceMatrixEntry = programInfo.attributeLocations.find(([key]) => key === 'instanceMatrix');
+        const instanceMatrixEntry = programInfo.attributeLocations.find(
+            ([key]) => key === 'instanceMatrix'
+        );
         const mat4BaseLoc = instanceMatrixEntry ? instanceMatrixEntry[1] : -1;
         const mat4Stride = 64;
         for (let i = 0; i < 4; i++) {
@@ -327,11 +323,14 @@ in vec4 vFragColor;
 in vec4 vFragPosition;
 
 uniform float objectAlpha;
+uniform sampler2D surface;
+uniform sampler2D destination;
+uniform float materialMix;
 
 layout(location = 0) out vec4 outColor;
 
 void main() {
-    outColor = vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
+    outColor = mix(texture(surface, vFragUV), texture(destination, vFragUV), materialMix) * vec4(vFragColor.rgb, vFragColor.a * objectAlpha);
 }
 `;
 
@@ -360,7 +359,10 @@ export const defaultWebGLShader = new SimJSWebGLShader(
         uniformLocations: [
             { worldProjectionMatrix: 64 },
             { modelProjectionMatrix: 64 },
-            { objectAlpha: 1 }
+            { objectAlpha: 1 },
+            { surface: 1 },
+            { destination: 1 },
+            { materialMix: 1 }
         ] as const
     })
 );
@@ -388,7 +390,10 @@ export const defaultWebGLVertexColorShader = new SimJSWebGLShader(
         uniformLocations: [
             { worldProjectionMatrix: 64 },
             { modelProjectionMatrix: 64 },
-            { objectAlpha: 1 }
+            { objectAlpha: 1 },
+            { surface: 1 },
+            { destination: 1 },
+            { materialMix: 1 }
         ] as const
     })
 );

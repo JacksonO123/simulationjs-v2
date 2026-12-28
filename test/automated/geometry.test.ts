@@ -305,3 +305,41 @@ test('animated line endpoint updates keep the former endpoint untouched until pr
     near(line2d.getVertices()[2], [8, 2, 0]);
     near(line3d.getVertices()[2], [8, 1, 6]);
 });
+
+test('plane UVs follow perpendicular edges in 3D and preserve explicit coordinates', () => {
+    const points = [vertex(3, 4, 5), vertex(5, 6, 7), vertex(4, 3, 5), vertex(6, 5, 7)];
+    const plane = new Plane(vector3(), points);
+    const geometry = plane.getGeometry();
+    geometry.prepareUVs();
+    near(geometry.getUV(0), [0, 1]);
+    near(geometry.getUV(1), [1, 1]);
+    near(geometry.getUV(2), [0, 0]);
+    near(geometry.getUV(3), [1, 0]);
+
+    points[0].setUV(vector2(0, 0));
+    points[2].setUV(vector2(0.25, 0.75));
+    plane.setPoints(points);
+    geometry.prepareUVs();
+    near(geometry.getUV(0), [0, 0]);
+    near(geometry.getUV(1), [1, 1]);
+    near(geometry.getUV(2), [0.25, 0.75]);
+    near(geometry.getUV(3), [1, 0]);
+
+    points[1].setUV(vector2(0.4, 0.6));
+    points[3].setUV(vector2(0.8, 0.2));
+    plane.setPoints(points);
+    geometry.prepareUVs();
+    points.forEach((point, i) => near(geometry.getUV(i), point.getUv()));
+});
+
+test('plane UV projection skips repeated points and handles collinear geometry', () => {
+    const plane = new Plane(vector3(), [vertex(), vertex(), vertex(0, 0, 2), vertex(0, 3, 0)]);
+    const geometry = plane.getGeometry();
+    geometry.prepareUVs();
+    near(geometry.getUV(2), [1, 1]);
+    near(geometry.getUV(3), [0, 0]);
+
+    plane.setPoints([vertex(), vertex(1), vertex(2)]);
+    geometry.prepareUVs();
+    near(geometry.getUV(1), [0.5, 0]);
+});

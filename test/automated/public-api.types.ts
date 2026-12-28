@@ -30,8 +30,8 @@ copies.setInstance(0, model);
 simulation.add(square, 'square');
 simulation.add(copies);
 simulation.on('pointerdown', function (event) {
-    const source: HTMLCanvasElement = this;
-    square.move(vector3(event.clientX - source.width, event.clientY));
+    this satisfies HTMLCanvasElement;
+    square.move(vector3(event.clientX - this.width, event.clientY));
 });
 const animation: Promise<void> = cube.rotate(vector3(0, Math.PI, 0), 0.5);
 const device: GPUDevice = simulation.getBackend().as('webgpu').getDeviceOrError();
