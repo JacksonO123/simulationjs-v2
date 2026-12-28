@@ -59,21 +59,9 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
     const sim = new Simulation(target, { backend: backendType });
     const backend = sim.getBackend().as(backendType);
     sim.setBackground(color(...background));
-    const originalInit = backend.init.bind(backend);
-    let rejectFrame: (error: unknown) => void;
-    backend.init = async (...args) => {
-        try {
-            await originalInit(...args);
-        } catch (error) {
-            rejectFrame(error);
-            return;
-        }
-    };
-
     // Read the presented canvas before the browser discards the drawing buffer.
     // The independent 2D canvas converts both APIs to top-left RGBA bytes.
     const finished = new Promise<number[]>((resolve, reject) => {
-        rejectFrame = reject;
         const originalFinish = backend.finishRender.bind(backend);
         let frame = 0;
         let first: ReturnType<Simulation['getScene']>[number];
@@ -103,11 +91,10 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
     });
 
     await scene(sim);
-    sim.start();
     let timer;
     try {
         return await Promise.race([
-            finished,
+            sim.start().then(() => finished),
             new Promise<never>((_, reject) => {
                 timer = setTimeout(
                     () => reject(new Error(`${backendType} did not finish a frame`)),
@@ -117,7 +104,7 @@ async function render(backendType: BackendType, scene: (simulation: Simulation) 
         ]);
     } finally {
         clearTimeout(timer);
-        sim.stop();
+        sim.dispose();
     }
 }
 

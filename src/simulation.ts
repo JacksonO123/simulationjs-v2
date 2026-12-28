@@ -244,7 +244,6 @@ export class Simulation {
         const parent = this.canvasRef?.parentElement;
         if (parent) this.handleCanvasResize(parent);
     };
-    private initialized = false;
     private initialization: Promise<void> | null = null;
     private resizeEvents: ((width: number, height: number) => void)[];
     private frameRateView: FrameRateView;
@@ -253,7 +252,7 @@ export class Simulation {
     private backend: SimJsBackend;
     private renderStamp: number | null = null;
     private camera: Camera;
-    private shadersToInit: SimJSShader[];
+    private readonly shadersToInit = new Set<SimJSShader>();
     private scratchBuffers = {
         worldCenter: vector3()
     };
@@ -264,8 +263,6 @@ export class Simulation {
             showFrameRate = defaultSimulationOptions.showFrameRate!,
             backend = defaultSimulationOptions.backend!
         } = options;
-
-        this.shadersToInit = [];
 
         if (typeof idOrCanvasRef === 'string') {
             const ref = document.getElementById(idOrCanvasRef) as HTMLCanvasElement | null;
@@ -395,12 +392,12 @@ export class Simulation {
 
     scheduleShaderInit(shader: SimJSShader) {
         this.assertActive();
-        if (this.initialized) {
+        if (this.frame) {
             this.backend.initShader(shader);
             return;
         }
 
-        this.shadersToInit.push(shader);
+        this.shadersToInit.add(shader);
     }
 
     preInitShader(shader: SimJSShader) {
@@ -411,7 +408,7 @@ export class Simulation {
             return;
         }
 
-        this.backend.initShader(shader);
+        this.scheduleShaderInit(shader);
     }
 
     getCamera() {
@@ -419,55 +416,42 @@ export class Simulation {
     }
 
     start(): Promise<void> {
-        if (this.disposed) {
-            return Promise.reject(new Error('Simulation disposed'));
-        }
+        if (this.disposed) return Promise.reject(new Error('Simulation disposed'));
 
         this.running = true;
-
-        if (this.initialized) {
+        if (this.initialization) {
             this.scheduleFrame();
-            return Promise.resolve();
+            return this.initialization;
         }
-        if (this.initialization) return this.initialization;
 
-        this.initialization = this.initialize()
-            .catch((error) => {
-                this.stop();
-                this.backend.destroy();
-                throw error;
-            })
-            .finally(() => {
-                this.initialization = null;
-            });
-
+        this.initialization = this.initialize().catch((error) => {
+            this.stop();
+            this.frame = null;
+            this.initialization = null;
+            if (!this.disposed) this.backend.destroy();
+            throw error;
+        });
         return this.initialization;
     }
 
     private async initialize() {
-        if (!this.canvasRef) throw new Error('Missing simulation canvas');
-        const screenSize = vector2(this.canvasRef.width, this.canvasRef.height);
-        this.camera.setScreenSize(screenSize);
-
         const canvas = this.canvasRef;
-        canvas.width = canvas.clientWidth * devicePixelRatio;
-        canvas.height = canvas.clientHeight * devicePixelRatio;
+        if (!canvas) throw new Error('Missing simulation canvas');
+        const { clientWidth, clientHeight } = canvas;
+        canvas.width = clientWidth * devicePixelRatio;
+        canvas.height = clientHeight * devicePixelRatio;
 
-        await this.backend.init(this.canvasRef);
-
+        await this.backend.init(canvas);
         if (this.disposed) throw new Error('Simulation disposed during startup');
+
         const backendType = this.backend.getBackendType();
-        for (let i = 0; i < this.shadersToInit.length; i++) {
-            const shaderBackendType = this.shadersToInit[i].getCompatibleBackend();
-            if (shaderBackendType === backendType) {
-                this.backend.initShader(this.shadersToInit[i]);
-            }
+        for (const shader of this.shadersToInit) {
+            if (shader.compatibleWith(backendType)) this.backend.initShader(shader);
         }
 
+        this.camera.setScreenSize(vector2(canvas.width, canvas.height));
         this.render(canvas, this.backend);
-
-        this.initialized = true;
-        this.shadersToInit.length = 0;
+        this.shadersToInit.clear();
     }
 
     private scheduleFrame() {
@@ -490,7 +474,7 @@ export class Simulation {
         this.frameRateView.dispose();
         this.backend.destroy();
         this.frame = null;
-        this.shadersToInit.length = 0;
+        this.shadersToInit.clear();
         this.canvasRef = null;
     }
 
@@ -552,15 +536,12 @@ export class Simulation {
             const screenSize = this.camera.getScreenSize();
 
             if (screenSize[0] !== canvas.width || screenSize[1] !== canvas.height) {
-                this.camera.setScreenSize(vector2(canvas.width, canvas.height));
-                screenSize[0] = canvas.width;
-                screenSize[1] = canvas.height;
+                const newSize = vector2(canvas.width, canvas.height);
+                this.camera.setScreenSize(newSize);
 
                 this.aspectRatio = this.camera.getAspectRatio();
                 updateProjectionMatrix(this.projMat, this.aspectRatio);
-                updateWorldProjectionMatrix(this.camera, this.worldProjection, this.projMat);
-
-                backend.updateTextures(screenSize);
+                backend.updateTextures(newSize);
             }
 
             if (this.camera.hasUpdated()) {
