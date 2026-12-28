@@ -122,6 +122,90 @@ export const buildMultisampleTexture = (
     });
 };
 
+function polygonWinding(vertices: Vector3[]) {
+    let twiceSignedArea = 0;
+    for (let index = 0; index < vertices.length; index++) {
+        const current = vertices[index];
+        const next = vertices[(index + 1) % vertices.length];
+        twiceSignedArea += current[0] * next[1] - current[1] * next[0];
+    }
+    return Math.sign(twiceSignedArea);
+}
+
+export function earClipTriangulate(vertices: Vector3[], quitOnConvex = false): number[] | null {
+    const winding = polygonWinding(vertices);
+    const remaining: number[] = [];
+
+    for (let i = 0; i < vertices.length; i++) {
+        const point = vertices[i];
+        const previous = vertices[i - 1];
+        if (previous && point[0] === previous[0] && point[1] === previous[1]) continue;
+        remaining.push(i);
+    }
+
+    if (remaining.length > 1) {
+        const first = vertices[0];
+        const last = vertices[remaining[remaining.length - 1]];
+        if (first[0] === last[0] && first[1] === last[1]) remaining.pop();
+    }
+
+    if (remaining.length < 3 || winding === 0) return [];
+
+    const triangles: number[] = [];
+
+    function sideOfEdge(start: number, end: number, point: number) {
+        const origin = vertices[start];
+        const edgeX = vertices[end][0] - origin[0];
+        const edgeY = vertices[end][1] - origin[1];
+        const offsetX = vertices[point][0] - origin[0];
+        const offsetY = vertices[point][1] - origin[1];
+        return winding * (edgeX * offsetY - edgeY * offsetX);
+    }
+
+    function isEar(previous: number, tip: number, next: number) {
+        if (sideOfEdge(previous, tip, next) <= 0) return false;
+
+        for (const vertex of remaining) {
+            if (vertex === previous || vertex === tip || vertex === next) continue;
+            if (
+                sideOfEdge(previous, tip, vertex) >= 0 &&
+                sideOfEdge(tip, next, vertex) >= 0 &&
+                sideOfEdge(next, previous, vertex) >= 0
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    if (quitOnConvex) {
+        const isConvex = remaining.every((tip, index) => {
+            const previous = remaining[(index + remaining.length - 1) % remaining.length];
+            const next = remaining[(index + 1) % remaining.length];
+            return sideOfEdge(previous, tip, next) >= 0;
+        });
+        if (isConvex) return null;
+    }
+
+    while (remaining.length >= 3) {
+        const count = remaining.length;
+        for (let index = 0; index < count; index++) {
+            const previous = remaining[(index + count - 1) % count];
+            const tip = remaining[index];
+            const next = remaining[(index + 1) % count];
+            if (!isEar(previous, tip, next)) continue;
+
+            triangles.push(previous, tip, next);
+            remaining.splice(index, 1);
+            break;
+        }
+
+        if (remaining.length === count) return [];
+    }
+
+    return triangles;
+}
+
 // optimized for speed, depending on orientation of vertices as input, shape may not be preserved
 export function lossyTriangulate<T>(vertices: T[]) {
     const res: (readonly [T, T, T])[] = [];
@@ -211,12 +295,16 @@ export function getVertexAndIndexSize(scene: SimulationElement3d[]) {
     let vertexSize = 0;
     let indexSize = 0;
 
-    for (let i = 0; i < scene.length; i++) {
-        const obj = scene[i];
-        vertexSize += obj.getTreeVertexCount() * obj.getShaderOrError().getBufferLength();
-        indexSize += obj.getIndexCount();
+    function measure(objects: SimulationElement3d[]) {
+        for (const obj of objects) {
+            if (obj.hasChildren()) measure(obj.getChildrenInfos());
+            if (!obj.isDrawable()) continue;
+            vertexSize += obj.getPackedVertexCount() * obj.getShaderOrError().getBufferLength();
+            indexSize += obj.getIndexBuffer().length;
+        }
     }
 
+    measure(scene);
     return [vertexSize, indexSize] as const;
 }
 

@@ -2,13 +2,7 @@ import { WebGPUMemoBuffer } from '../buffers/webgpu.js';
 import { mat4ByteLength, modelProjMatOffset, objectAlphaOffset } from '../constants.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
-import {
-    WebGPUBufferDeclaration,
-    Vector3,
-    VertexBufferWriter,
-    VertexParamInfo,
-    Mat4
-} from '../types.js';
+import { WebGPUBufferDeclaration, VertexBufferWriter, VertexParamInfo, Mat4 } from '../types.js';
 import { orthogonalMatrix, Simulation, worldProjectionMatrix } from '../simulation.js';
 import { worldProjMatOffset } from '../constants.js';
 import { defaultVertexColorBufferWriter, SimJSShader } from './shader.js';
@@ -304,16 +298,6 @@ export class SimJSWebGPUShader extends SimJSShader {
 
     getFragmentMain() {
         return this.fragmentMain;
-    }
-
-    setVertexInfo(
-        element: SimulationElement3d,
-        buffer: Float32Array,
-        vertex: Vector3,
-        vertexIndex: number,
-        offset: number
-    ) {
-        this.vertexBufferWriter(element, buffer, vertex, vertexIndex, offset);
     }
 
     writeUniformBuffers(el: SimulationElement3d, device = this.device) {

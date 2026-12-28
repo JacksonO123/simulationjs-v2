@@ -156,7 +156,8 @@ export type VertexBufferWriter = (
     buffer: Float32Array,
     vertex: Vector3,
     vertexIndex: number,
-    offset: number
+    offset: number,
+    uv?: Vector2
 ) => void;
 
 export type BackendType = 'webgpu' | 'webgl';
