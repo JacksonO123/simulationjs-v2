@@ -681,3 +681,63 @@ test('transparent 3D siblings swap draw order when the camera turns around', asy
     );
     sim.stop();
 });
+
+test('WebGL packs a square into four ten-float vertex records', (t) => {
+    const { gl } = webgl();
+    const { canvas } = browser(t, { webgl2: gl });
+    const sim = new Simulation(canvas, { backend: 'webgl' });
+    const tile = new Square(vector2(), 4, 4);
+    sim.add(tile);
+    api.defaultWebGLShader.init(gl);
+    assert.equal(tile.getVertexCallBuffer().byteLength, 160);
+});
+
+test('WebGL skips separate attributes when computing vertex stride and offsets', () => {
+    const { gl, log } = webgl();
+    const shader = new SimJSWebGLShader(
+        'vertex source',
+        'fragment source',
+        [],
+        () => {},
+        () => {},
+        () => ({
+            attributeLocations: [
+                { position: 3 },
+                { transform: 16 },
+                { tint: 4 },
+                { uv: 2 }
+            ] as const,
+            uniformLocations: []
+        }),
+        ['transform', 'tint']
+    );
+    assert.equal(shader.getBufferLength(), 5);
+    shader.init(gl);
+    const buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, 100);
+    shader.setupVertexAttributes(buffer, 32);
+    assert.deepEqual(log.args('vertexAttribPointer'), [
+        [0, 3, gl.FLOAT, false, 20, 32],
+        [2, 2, gl.FLOAT, false, 20, 44]
+    ]);
+});
+
+test('WebGL preserves packed offsets when an attribute is inactive in one context', () => {
+    const shader = makeWebGLShader(() => {});
+    const first = webgl();
+    const second = webgl();
+    first.gl.getAttribLocation = (_, name) => (name === 'position' ? -1 : 3);
+    shader.init(first.gl);
+    shader.init(second.gl);
+    for (const { gl } of [first, second]) {
+        const buffer = new WebGLMemoBuffer(gl, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW, 100);
+        shader.setupVertexAttributes(buffer, 32, gl);
+    }
+    assert.deepEqual(first.log.args('enableVertexAttribArray'), [[3]]);
+    assert.deepEqual(first.log.args('vertexAttribPointer'), [
+        [3, 4, first.gl.FLOAT, false, 28, 44]
+    ]);
+    assert.deepEqual(second.log.args('vertexAttribPointer'), [
+        [0, 3, second.gl.FLOAT, false, 28, 32],
+        [1, 4, second.gl.FLOAT, false, 28, 44]
+    ]);
+});
