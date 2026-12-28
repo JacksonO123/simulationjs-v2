@@ -343,3 +343,51 @@ test('plane UV projection skips repeated points and handles collinear geometry',
     geometry.prepareUVs();
     near(geometry.getUV(1), [0.5, 0]);
 });
+test('subdivision terminates on empty shapes and polygon recomputation is stable', () => {
+    new Polygon(vector2(), []).subDivideTo(20);
+    new Polygon(vector2(), [vertex()]).subDivideTo(20);
+    const polygon = new Polygon(vector2(), [vertex(), vertex(4), vertex(2, 3)]);
+    polygon.setSubdivisions(1);
+    polygon.getGeometry().compute();
+    assert.equal(polygon.getVertexCount(), 6);
+    polygon.clearSubdivisions();
+    assert.equal(polygon.getVertexCount(), 3);
+});
+
+test('clearing a vertex limit resets target-count subdivision and preserves finite levels', () => {
+    const square = new Square(vector2(), 4, 2);
+    square.subDivideTo(11);
+    for (const limit of [NaN, Infinity, 0, -1, 2.5]) {
+        assert.throws(() => square.setSubdivisionVertexLimit(limit), RangeError);
+        assert.throws(() => square.subDivideTo(limit), RangeError);
+    }
+    square.getGeometry().compute();
+    verifyIndices(square, 11);
+    square.clearSubdivisionVertexLimit();
+    assert.equal(square.getVertexCount(), 4);
+    verifyIndices(square, 4);
+    square.setSubdivisions(2, 9);
+    verifyIndices(square, 9);
+    square.clearSubdivisionVertexLimit();
+    verifyIndices(square, 16);
+});
+
+test('partial subdivision interpolates UVs and colors along original polygon edges', (t) => {
+    const { context, gpu } = webgpu();
+    const { canvas } = browser(t, { webgpu: context }, gpu);
+    const polygon = new Polygon(vector2(), [
+        vertex(0, 0, 0, color(255, 0, 0, 0), vector2(0, 0)),
+        vertex(4, 0, 0, color(0, 255, 0), vector2(0.8, 0.4)),
+        vertex(4, 4, 0, color(0, 0, 255), vector2(1, 1)),
+        vertex(0, 4, 0, color(255, 255, 255), vector2(0.2, 1))
+    ]);
+    new api.Simulation(canvas).add(polygon);
+    const attributes = (i: number) => polygon.getVertexCallBuffer().slice(i * 10 + 3, i * 10 + 9);
+    polygon.subDivideTo(10);
+    near(attributes(1), [0.75, 0.25, 0, 0.25, 0.2, 0.1]);
+    near(attributes(4), [0, 1, 0, 1, 0.8, 0.4]);
+    near(attributes(9), [1, 0.5, 0.5, 0.5, 0.1, 0.5]);
+    assert.equal(polygon.getMaterial().getVertexColors().length, 4);
+    polygon.clearSubdivisions();
+    near(attributes(1), [0, 1, 0, 1, 0.8, 0.4]);
+});
