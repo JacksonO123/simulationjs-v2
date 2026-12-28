@@ -63,8 +63,6 @@ export abstract class SimulationElement3d {
     protected modelMatrix: Mat4;
     protected uniformBuffer: MemoBuffer | null = null;
     protected objectAlpha = 1;
-    private nextMaterial: Material | null = null;
-    private materialMix = 0;
     indexBufferCache: { cache: Uint32Array; source: readonly number[] } | null = null;
     screenPosScratch: Vector3;
     negatedCenterOffset: Vector3;
@@ -73,6 +71,8 @@ export abstract class SimulationElement3d {
     isInstanced = false;
     is3d = true;
     isEmpty = false;
+    private nextMaterial: Material | null = null;
+    private materialMix = 0;
 
     constructor(pos: Vector3, rotation: Vector3, color = globalInfo.getDefaultColor()) {
         this.pos = pos;
@@ -191,11 +191,15 @@ export abstract class SimulationElement3d {
 
     add(el: SimulationElement3d, id?: string) {
         this.validateChild(el);
+
         if (id) el.setId(id);
         if (el.parent === this) return;
+
         el.parent?.remove(el);
         el.sim?.remove(el, true);
+
         this.children.push(el);
+
         el.parent = this;
         if (this.sim && el.sim !== this.sim) el.onAddToScene(this.sim);
     }
@@ -227,6 +231,7 @@ export abstract class SimulationElement3d {
     getChildrenInfos() {
         return this.children;
     }
+
     hasChildren() {
         return this.children.length > 0;
     }
@@ -512,51 +517,68 @@ export abstract class SimulationElement3d {
         this.vertexCache.updated();
     }
 
-    setMaterial(material: Material, seconds = 0, easing?: LerpFunc) {
-        if (!Number.isFinite(seconds) || seconds < 0)
-            throw new RangeError('Invalid animation duration');
+    setMaterial(material: Material, t = 0, f?: LerpFunc) {
         const target = material.clone();
         const start = this.material.clone();
         this.nextMaterial = target;
         this.materialMix = 0;
-        const blend = (from: Color, to: Color, p: number) =>
-            new Color(
-                from.r + (to.r - from.r) * p,
-                from.g + (to.g - from.g) * p,
-                from.b + (to.b - from.b) * p,
-                from.a + (to.a - from.a) * p
-            );
+
+        const startVertexColors = start.hasVertexColors() ? start.getVertexColors() : [];
+        const targetVertexColors = target.hasVertexColors() ? target.getVertexColors() : [];
+        const count = Math.max(startVertexColors.length, targetVertexColors.length);
+        const from = (i: number) => startVertexColors[i] ?? start.getColor();
+        const to = (i: number) => targetVertexColors[i] ?? target.getColor();
+        let changesColor = !start.getColor().equals(target.getColor());
+        for (let i = 0; !changesColor && i < count; i++) {
+            changesColor = !from(i).equals(to(i));
+        }
+
+        const startRevision = this.material.getColorRevision();
+        const targetRevision = target.getColorRevision();
+        if (changesColor && t > 0) {
+            this.material.setColor(start.getColor().clone());
+            this.material.setHasVertexColors(count > 0);
+            this.material.setVertexColors(Array.from({ length: count }, (_, i) => from(i).clone()));
+        }
+
         return transitionValues(
-            (delta) => {
+            (p) => {
                 if (this.nextMaterial !== target) return;
-                this.materialMix += delta;
-                const p = Math.max(0, Math.min(1, this.materialMix));
-                this.material.setColor(blend(start.getColor(), target.getColor(), p));
-                const count = Math.max(
-                    start.getVertexColors().length,
-                    target.getVertexColors().length
-                );
-                this.material.setHasVertexColors(count > 0);
-                this.material.setVertexColors(
-                    Array.from({ length: count }, (_, i) =>
-                        blend(
-                            start.getVertexColors()[i] ?? start.getColor(),
-                            target.getVertexColors()[i] ?? target.getColor(),
-                            p
-                        )
-                    )
-                );
-                this.vertexCache.updated();
+
+                this.materialMix += p;
+
+                if (!changesColor) return;
+
+                const mix = this.getMaterialMix();
+                start.getColor().blend(target.getColor(), mix, this.material.getColor());
+                const colors = this.material.getVertexColors();
+
+                for (let i = 0; i < count; i++) {
+                    from(i).blend(to(i), mix, colors[i]);
+                }
+
+                this.material.touchColors();
             },
             () => {
                 if (this.nextMaterial !== target) return;
+
+                if (
+                    !changesColor &&
+                    this.cachedColorRevision === startRevision &&
+                    this.material.getColorRevision() === startRevision &&
+                    target.getColorRevision() === targetRevision
+                ) {
+                    this.cachedColorRevision = targetRevision;
+                } else {
+                    this.vertexCache.updated();
+                }
+
                 this.material = target;
                 this.nextMaterial = null;
                 this.materialMix = 0;
-                this.vertexCache.updated();
             },
-            seconds,
-            easing
+            t,
+            f
         );
     }
 
@@ -723,10 +745,13 @@ export abstract class SimulationElement3d {
         ) {
             this.cachedColorRevision = this.material.getColorRevision();
             this.cachedTextureLayout = layout;
+
             const geometry = this.getGeometry();
             const vertices = geometry.getVertices();
             const count = layout?.vertexIndices.length ?? vertices.length;
+
             if (!layout) geometry.prepareUVs();
+
             const stride = this.shader.getBufferLength();
             let vertexBuffer = this.vertexCache.getCache();
             if (vertexBuffer.length !== count * stride) {
