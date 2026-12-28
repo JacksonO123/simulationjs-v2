@@ -1,4 +1,5 @@
 import type { TextureUploadData } from '../textures.js';
+import { BufferRanges } from '../buffers/ranges.js';
 import { logger } from '../globals.js';
 import { Instance, SimulationElement3d } from '../graphics.js';
 import { SimJsBackend } from './backend.js';
@@ -10,9 +11,13 @@ import { defaultWebGLShader, defaultWebGLVertexColorShader } from '../shaders/we
 
 export class WebGLBackend extends SimJsBackend<WebGLTexture> {
     private gl: WebGL2RenderingContext | null = null;
+    private vertexRanges = new BufferRanges();
+    private indexRanges = new BufferRanges();
     private drawCache = new Map<
         SimulationElement3d,
         {
+            vertexOwnerId: number;
+            indexOwnerId: number;
             vertexVersion: number;
             vertexOffset: number;
             vertexGen: number;
@@ -137,19 +142,26 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         const program = shader.getShaderProgram();
         gl.useProgram(program);
 
-        this.buffers.gpuVertexCallBuffer.ensureCapacity(vertexCallBuffer.length);
+        this.buffers.gpuVertexCallBuffer.ensureCapacity(
+            vertexCallOffset + vertexCallBuffer.byteLength
+        );
+        this.buffers.gpuIndexBuffer.ensureCapacity(indexOffset + indices.byteLength);
 
         const vertexVersion = obj.getVertexCacheVersion();
         const vertexGen = this.buffers.gpuVertexCallBuffer.getGeneration();
         const indexGen = this.buffers.gpuIndexBuffer.getGeneration();
         const cached = this.drawCache.get(obj);
 
+        let vertexOwnerId = cached?.vertexOwnerId ?? 0;
+        let indexOwnerId = cached?.indexOwnerId ?? 0;
         const vertexStale =
             !cached ||
+            !this.vertexRanges.owns(vertexCallOffset, vertexOwnerId) ||
             cached.vertexVersion !== vertexVersion ||
             cached.vertexOffset !== vertexCallOffset ||
             cached.vertexGen !== vertexGen;
         if (vertexStale) {
+            vertexOwnerId = this.vertexRanges.claim(vertexCallOffset, vertexCallBuffer.byteLength);
             shader.uploadVertexData(
                 this.buffers.gpuVertexCallBuffer,
                 vertexCallOffset,
@@ -173,15 +185,19 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
 
         const indexStale =
             !cached ||
+            !this.indexRanges.owns(indexOffset, indexOwnerId) ||
             cached.indexArray !== indices ||
             cached.indexOffset !== indexOffset ||
             cached.indexGen !== indexGen;
         if (indexStale) {
+            indexOwnerId = this.indexRanges.claim(indexOffset, indices.byteLength);
             this.buffers.gpuIndexBuffer.write(indices, indexOffset);
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.gpuIndexBuffer.getBuffer());
 
         this.drawCache.set(obj, {
+            vertexOwnerId,
+            indexOwnerId,
             vertexVersion,
             vertexOffset: vertexCallOffset,
             vertexGen,

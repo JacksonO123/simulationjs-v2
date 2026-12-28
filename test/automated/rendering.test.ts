@@ -383,7 +383,6 @@ test('WebGL reuses unchanged uploads and switches from triangles to a line strip
     await backend.init(canvas);
     const draw = () => backend.draw(box, 0, box.getVertexCallBuffer(), 0, box.getIndexBuffer());
     draw();
-    draw();
     log.clear();
     draw();
     assert.deepEqual(log.args('bufferSubData'), []);
@@ -405,6 +404,61 @@ test('WebGL reuses unchanged uploads and switches from triangles to a line strip
         1
     ]);
 });
+
+for (const type of ['webgl', 'webgpu'] as const) {
+    test(`${type} restores only the overwritten part of a cached draw`, async (t) => {
+        const { gl, log: glLog } = webgl();
+        const { context, gpu, log: gpuLog } = webgpu();
+        const { canvas } = browser(t, { webgl2: gl, webgpu: context }, gpu);
+        const sim = new Simulation(canvas, { backend: type });
+        const backend = sim.getBackend();
+        const a = new Square(vector2(), 4, 4);
+        const b = new Square(vector2(), 8, 8);
+        sim.add(a);
+        sim.add(b);
+        await backend.init(canvas);
+        backend.renderStart(canvas);
+        const draw = (obj: typeof a, vertexOffset: number, indexOffset: number) => {
+            backend.preRender(sim.getScene());
+            backend.draw(
+                obj,
+                vertexOffset,
+                obj.getVertexCallBuffer(),
+                indexOffset,
+                obj.getIndexBuffer()
+            );
+            backend.finishRender();
+        };
+        const restore = () => {
+            glLog.clear();
+            gpuLog.clear();
+            draw(a, 0, 0);
+            return type === 'webgl'
+                ? glLog
+                      .args('bufferSubData')
+                      .map(([target]) => (target === gl.ARRAY_BUFFER ? 'vertex' : 'index'))
+                : gpuLog
+                      .args('writeBuffer')
+                      .filter(
+                          ([buffer]) =>
+                              buffer.usage & (GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX)
+                      )
+                      .map(([buffer]) =>
+                          buffer.usage & GPUBufferUsage.VERTEX ? 'vertex' : 'index'
+                      );
+        };
+        const vertices = a.getVertexCallBuffer().byteLength;
+        const indices = a.getIndexBuffer().byteLength;
+        // Allocate enough space for both objects before testing overlapping writes.
+        draw(b, vertices, indices);
+        draw(a, 0, 0);
+        draw(b, vertices / 2, indices);
+        assert.deepEqual(restore(), ['vertex']);
+        draw(b, vertices, indices / 2);
+        assert.deepEqual(restore(), ['index']);
+        assert.deepEqual(restore(), []);
+    });
+}
 
 test('WebGL uploads resized positions after the first draw', async (t) => {
     const clock = installClock(t);
