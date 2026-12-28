@@ -238,7 +238,10 @@ export class Simulation {
     private frameId: number | null = null;
     private frame: FrameRequestCallback | null = null;
     private eventDisposers: (() => void)[] = [];
-    private readonly resizeListener: () => void;
+    private readonly resizeListener = () => {
+        const parent = this.canvasRef?.parentElement;
+        if (parent) this.handleCanvasResize(parent);
+    };
     private initialized = false;
     private resizeEvents: ((width: number, height: number) => void)[];
     private frameRateView: FrameRateView;
@@ -277,15 +280,6 @@ export class Simulation {
         const parent = this.canvasRef.parentElement;
         if (parent === null) throw logger.error('Canvas parent is null');
 
-        this.resizeEvents = [];
-        this.resizeListener = () => this.handleCanvasResize(parent);
-        addEventListener('resize', this.resizeListener);
-
-        this.frameRateView = new FrameRateView(showFrameRate);
-        this.frameRateView.updateFrameRate(1);
-
-        this.transparentElements = new CachedArray();
-
         if (backend === 'webgpu' && 'gpu' in navigator) {
             this.backend = new WebGPUBackend(this);
         } else if (webGLAvailable(this.canvasRef)) {
@@ -293,6 +287,14 @@ export class Simulation {
         } else {
             throw logger.error('WebGL and WebGPU not available');
         }
+
+        this.resizeEvents = [];
+        addEventListener('resize', this.resizeListener);
+
+        this.frameRateView = new FrameRateView(showFrameRate);
+        this.frameRateView.updateFrameRate(1);
+
+        this.transparentElements = new CachedArray();
     }
 
     private handleCanvasResize(parent: HTMLElement) {
@@ -303,18 +305,25 @@ export class Simulation {
         }
     }
 
+    private assertActive() {
+        if (this.disposed) throw new Error('Simulation disposed');
+    }
+
     on<K extends keyof HTMLElementEventMap>(
         event: K,
         cb: (this: HTMLCanvasElement, ev: HTMLElementEventMap[K]) => void,
         options?: boolean | AddEventListenerOptions
     ) {
+        this.assertActive();
         if (!this.canvasRef) return;
         const canvas = this.canvasRef;
+        const capture = typeof options === 'boolean' ? options : (options?.capture ?? false);
         canvas.addEventListener(event, cb, options);
-        this.eventDisposers.push(() => canvas.removeEventListener(event, cb, options));
+        this.eventDisposers.push(() => canvas.removeEventListener(event, cb, { capture }));
     }
 
     onResize(cb: (width: number, height: number) => void) {
+        this.assertActive();
         this.resizeEvents.push(cb);
     }
 
@@ -331,6 +340,7 @@ export class Simulation {
     }
 
     add(el: SimulationElement3d, id?: string) {
+        this.assertActive();
         if (!(el instanceof SimulationElement3d)) {
             throw logger.error('Cannot add invalid SimulationElement');
         }
@@ -380,6 +390,7 @@ export class Simulation {
     }
 
     scheduleShaderInit(shader: SimJSShader) {
+        this.assertActive();
         if (this.backend.isInitialized()) {
             this.backend.initShader(shader);
             return;
@@ -389,6 +400,7 @@ export class Simulation {
     }
 
     preInitShader(shader: SimJSShader) {
+        this.assertActive();
         const backendType = this.backend.getBackendType();
         if (!shader.compatibleWith(backendType)) {
             logger.warn('Not initializing shader, not compatible with backend');
@@ -403,7 +415,7 @@ export class Simulation {
     }
 
     start() {
-        if (this.disposed) throw new Error('Simulation disposed');
+        this.assertActive();
         if (this.initialized) {
             this.running = true;
             this.scheduleFrame();
@@ -460,6 +472,8 @@ export class Simulation {
         this.frameRateView.dispose();
         this.backend.destroy();
         this.frame = null;
+        this.shadersToInit.length = 0;
+        this.canvasRef = null;
     }
 
     stop() {

@@ -110,9 +110,19 @@ export function browser(
     replaceGlobal(t, 'navigator', gpu ? { gpu } : {});
     replaceGlobal(t, 'devicePixelRatio', 2);
     replaceGlobal(t, 'addEventListener', events.addEventListener.bind(events));
+    replaceGlobal(t, 'removeEventListener', events.removeEventListener.bind(events));
     replaceGlobal(t, 'document', {
         getElementById: (id: string) => (id === 'canvas' ? canvas : null),
-        createElement: () => ({ classList: new Set(), innerHTML: '' }),
+        createElement: () => ({
+            classList: new Set<string>(),
+            innerHTML: '',
+            remove() {
+                for (const elements of [styles, overlays]) {
+                    const index = elements.indexOf(this);
+                    if (index >= 0) elements.splice(index, 1);
+                }
+            }
+        }),
         head: { appendChild: (element: Element) => styles.push(element) },
         body: { appendChild: (element: Element) => overlays.push(element) }
     });
@@ -290,6 +300,7 @@ export function webgpu() {
     const canvasTexture = texture({ format: 'bgra8unorm' });
     const context = {
         configure: log.add('configure'),
+        unconfigure: log.add('unconfigure'),
         getCurrentTexture: () => canvasTexture
     };
     const gpu: {

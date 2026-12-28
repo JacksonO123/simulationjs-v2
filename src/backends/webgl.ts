@@ -249,6 +249,8 @@ export class WebGLBackend extends SimJsBackend<WebGLTexture> {
         if (!this.gl || !this.buffers) return;
         this.buffers.gpuVertexCallBuffer.destroy();
         this.buffers.gpuIndexBuffer.destroy();
+        this.buffers = null;
+        this.gl = null;
     }
 
     onClearColorChange() {
