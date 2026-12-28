@@ -65,13 +65,12 @@ export class Color {
         this.a = color.a;
     }
 
-    blend(to: Color, t: number) {
-        return new Color(
-            this.r + (to.r - this.r) * t,
-            this.g + (to.g - this.g) * t,
-            this.b + (to.b - this.b) * t,
-            this.a + (to.a - this.a) * t
-        );
+    blend(to: Color, t: number, out = new Color()) {
+        out.r = this.r + (to.r - this.r) * t;
+        out.g = this.g + (to.g - this.g) * t;
+        out.b = this.b + (to.b - this.b) * t;
+        out.a = this.a + (to.a - this.a) * t;
+        return out;
     }
 
     equals(other: Color) {

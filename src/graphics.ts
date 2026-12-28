@@ -517,34 +517,28 @@ export abstract class SimulationElement3d {
         this.vertexCache.updated();
     }
 
-    setMaterial(material: Material, seconds = 0, easing?: LerpFunc) {
-        if (!Number.isFinite(seconds) || seconds < 0) {
-            throw new RangeError('Invalid animation duration');
-        }
-
+    setMaterial(material: Material, t = 0, f?: LerpFunc) {
         const target = material.clone();
         const start = this.material.clone();
         this.nextMaterial = target;
         this.materialMix = 0;
 
-        const count = Math.max(start.getVertexColors().length, target.getVertexColors().length);
+        const startVertexColors = start.hasVertexColors() ? start.getVertexColors() : [];
+        const targetVertexColors = target.hasVertexColors() ? target.getVertexColors() : [];
+        const count = Math.max(startVertexColors.length, targetVertexColors.length);
+        const from = (i: number) => startVertexColors[i] ?? start.getColor();
+        const to = (i: number) => targetVertexColors[i] ?? target.getColor();
         let changesColor = !start.getColor().equals(target.getColor());
-
-        const startVertexColors = start.getVertexColors();
-        const targetVertexColors = start.getVertexColors();
-
         for (let i = 0; !changesColor && i < count; i++) {
-            const startColor = startVertexColors[i] ?? start.getColor();
-            const targetColor = targetVertexColors[i] ?? target.getColor();
-            changesColor = !startColor.equals(targetColor);
+            changesColor = !from(i).equals(to(i));
         }
 
-        if (changesColor && seconds > 0) {
-            this.material.setVertexColors(
-                Array.from({ length: count }, (_, i) =>
-                    (startVertexColors[i] ?? start.getColor()).clone()
-                )
-            );
+        const startRevision = this.material.getColorRevision();
+        const targetRevision = target.getColorRevision();
+        if (changesColor && t > 0) {
+            this.material.setColor(start.getColor().clone());
+            this.material.setHasVertexColors(count > 0);
+            this.material.setVertexColors(Array.from({ length: count }, (_, i) => from(i).clone()));
         }
 
         return transitionValues(
@@ -552,32 +546,39 @@ export abstract class SimulationElement3d {
                 if (this.nextMaterial !== target) return;
 
                 this.materialMix += p;
-                if (!changesColor) return;
-                const mix = Math.max(0, Math.min(1, this.materialMix));
-                this.material.setColor(start.getColor().blend(target.getColor(), mix));
 
-                this.material.setHasVertexColors(count > 0);
+                if (!changesColor) return;
+
+                const mix = this.getMaterialMix();
+                start.getColor().blend(target.getColor(), mix, this.material.getColor());
                 const colors = this.material.getVertexColors();
+
                 for (let i = 0; i < count; i++) {
-                    const from = start.getVertexColors()[i] ?? start.getColor();
-                    const to = target.getVertexColors()[i] ?? target.getColor();
-                    const result = colors[i];
-                    result.r = from.r + (to.r - from.r) * mix;
-                    result.g = from.g + (to.g - from.g) * mix;
-                    result.b = from.b + (to.b - from.b) * mix;
-                    result.a = from.a + (to.a - from.a) * mix;
+                    from(i).blend(to(i), mix, colors[i]);
                 }
-                this.vertexCache.updated();
+
+                this.material.touchColors();
             },
             () => {
                 if (this.nextMaterial !== target) return;
+
+                if (
+                    !changesColor &&
+                    this.cachedColorRevision === startRevision &&
+                    this.material.getColorRevision() === startRevision &&
+                    target.getColorRevision() === targetRevision
+                ) {
+                    this.cachedColorRevision = targetRevision;
+                } else {
+                    this.vertexCache.updated();
+                }
+
                 this.material = target;
                 this.nextMaterial = null;
                 this.materialMix = 0;
-                this.vertexCache.updated();
             },
-            seconds,
-            easing
+            t,
+            f
         );
     }
 

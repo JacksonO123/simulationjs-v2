@@ -764,4 +764,7 @@ test('texture-only material animation preserves packed vertices between frames',
     assert.equal(tile.getVertexCacheVersion(), version);
     await clock.drain();
     await animation;
+    tile.getVertexCallBuffer();
+    assert.equal(tile.getVertexCacheVersion(), version);
+    assert.equal(tile.getMaterial().getTexture(), material.getTexture());
 });
